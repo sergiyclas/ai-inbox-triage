@@ -14,6 +14,8 @@ from service.config import STATIC_DIR
 from service.storage import db
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+# httpx logs the full request URL, and the Telegram bot token is part of that URL.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @asynccontextmanager

@@ -86,3 +86,14 @@ def test_transport_failure_does_not_break_the_workflow(monkeypatch):
     monkeypatch.setattr(notify.httpx, "post", fake_post)
 
     assert notify.send("hello") is False
+
+
+def test_the_bot_token_is_not_written_to_logs():
+    """httpx logs the request URL, and the token is part of the Telegram URL."""
+    import logging
+
+    from service.main import create_app
+
+    create_app()
+
+    assert logging.getLogger("httpx").level >= logging.WARNING
