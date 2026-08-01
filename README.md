@@ -120,8 +120,9 @@ Two containers come up: the triage API on **http://localhost:8501** and n8n on
 ### Import the workflow (once)
 
 1. Open http://localhost:8578 and create the local owner account n8n asks for.
-2. **Workflows → ⋯ → Import from File** and pick `workflows/inbox-triage.json`.
-3. Publish and activate the workflow with the toggle in the top-right corner.
+2. Start a new workflow, open the **⋯** menu in the header and choose **Import from file…**,
+   then pick `workflows/inbox-triage.json`.
+3. Click **Publish** and confirm in the dialog. The webhook goes live immediately.
 
 The workflow needs no n8n credentials: every step is an HTTP call to the triage service,
 which owns the Anthropic and Telegram secrets from your `.env`.
