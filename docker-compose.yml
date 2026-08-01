@@ -1,0 +1,42 @@
+services:
+  triage-api:
+    build: .
+    image: ai-inbox-triage-api
+    container_name: triage-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/tickets.db
+    ports:
+      - "${TRIAGE_API_PORT:-8501}:8501"
+    volumes:
+      - triage-data:/app/data
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.33.3
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-8578}:5678"
+    environment:
+      # Base URL n8n uses to build webhook and Wait-node resume URLs. It has to
+      # be the in-network address, because the triage API calls the resume URL
+      # from its own container. From your machine the same webhooks are
+      # reachable on http://localhost:8578/.
+      WEBHOOK_URL: http://n8n:5678/
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Europe/Kyiv}
+      N8N_SECURE_COOKIE: "false"
+      N8N_RUNNERS_ENABLED: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      # The workflow to import, mounted read-only for convenience.
+      - ./workflows:/workflows:ro
+    depends_on:
+      triage-api:
+        condition: service_healthy
+
+volumes:
+  triage-data:
+  n8n-data:
