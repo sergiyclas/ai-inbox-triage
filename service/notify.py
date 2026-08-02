@@ -94,6 +94,11 @@ def replace_keyboard(message_id: int, keyboard: Keyboard) -> None:
     )
 
 
+def set_commands(commands: list[dict[str, str]]) -> None:
+    """Publish the command list so clients can offer it. Best effort."""
+    _call("setMyCommands", {"commands": commands})
+
+
 def get_updates(offset: int, limit: int = 50) -> list[dict[str, Any]]:
     """Read taps since the given update id."""
     body = _call(

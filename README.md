@@ -45,7 +45,7 @@ feels. Once or twice a day one digest tells you what happened and what is still 
 **Infrastructure**<br>
 ![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
-![pytest](https://img.shields.io/badge/pytest-144%20tests-0A9EDC?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-146%20tests-0A9EDC?logo=pytest&logoColor=white)
 ![Ruff](https://img.shields.io/badge/Ruff-D7FF64?logo=ruff&logoColor=black)
 
 </div>
@@ -172,8 +172,11 @@ read your mail and leave the replies in your Drafts folder for you to send.
 - The digest itself offers one button per waiting message: **show me the draft**. It never
   offers to send something you have not seen
 - Tapping it posts the full reply, and *those* buttons send it, park it in Drafts, or dismiss it
-- `/edit 3 …` replaces a draft from the chat, `/add 3 …` appends to it, and the rewritten
-  version comes back with its buttons
+- `/list` pulls the queue as it is right now, `/show 3` opens one draft, `/edit 3 …` replaces
+  a draft and `/add 3 …` appends to it, `/status` says whether the service is up and how it is
+  configured, `/digest` sends the summary early
+- Every tap answers with a message, not only a toast: a channel does not render toasts, so a
+  silent bot is indistinguishable from a dead one
 - A tap resumes the same paused n8n run the web queue would have resumed, so both front ends
   end in exactly the same place
 
@@ -259,7 +262,7 @@ service/verdict.py            one code path for the web queue and the Telegram b
 service/api/                  endpoints and the two pages
 policy.json                   the rules, as config
 demo/seed_mailbox.py          22 synthetic messages
-tests/                        144 tests, no API key and no mail server needed
+tests/                        146 tests, no API key and no mail server needed
 ```
 
 ---
@@ -344,7 +347,7 @@ pytest
 ruff check .
 ```
 
-144 tests, no API key and no mail server required. They cover the parts that are easy to get
+146 tests, no API key and no mail server required. They cover the parts that are easy to get
 wrong: header pre-filters and body extraction from real message shapes, the forced tool call
 and everything the analyser refuses to accept from the model, every branch of the policy
 including its failure modes, the threading headers on a reply, the kill switch, and a resume
