@@ -45,7 +45,7 @@ feels. Once or twice a day one digest tells you what happened and what is still 
 **Infrastructure**<br>
 ![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
-![pytest](https://img.shields.io/badge/pytest-109%20tests-0A9EDC?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-144%20tests-0A9EDC?logo=pytest&logoColor=white)
 ![Ruff](https://img.shields.io/badge/Ruff-D7FF64?logo=ruff&logoColor=black)
 
 </div>
@@ -94,7 +94,8 @@ few messages that matter arrive as drafts waiting for one click.*
 
 ![Mailbox overview](docs/06-inbox-overview.png)
 
-**The digest** – one message instead of one per email
+**The digest, and deciding from it** – tapping a name shows the full draft, and the
+decisions sit under the text they would send
 
 ![Telegram digest](docs/07-telegram-digest.png)
 
@@ -165,6 +166,16 @@ read your mail and leave the replies in your Drafts folder for you to send.
   waiting, and a link straight to the queue
 - Messages already reported are not repeated; anything still waiting is
 - A quiet period sends nothing at all
+
+### 📱 Decide from the digest, but only after reading the draft
+
+- The digest itself offers one button per waiting message: **show me the draft**. It never
+  offers to send something you have not seen
+- Tapping it posts the full reply, and *those* buttons send it, park it in Drafts, or dismiss it
+- `/edit 3 …` replaces a draft from the chat, `/add 3 …` appends to it, and the rewritten
+  version comes back with its buttons
+- A tap resumes the same paused n8n run the web queue would have resumed, so both front ends
+  end in exactly the same place
 
 ### ⚖️ The gate is on consequence, not on doubt
 
@@ -243,10 +254,12 @@ service/mail/                 IMAP polling, RFC 822 parsing, drafts and SMTP
 service/llm/analyzer.py       triage tool call plus the drafting call
 service/policy.py             who may act without asking
 service/digest.py             the one scheduled notification
+service/telegram_buttons.py   showing a draft, deciding it, editing it from the chat
+service/verdict.py            one code path for the web queue and the Telegram buttons
 service/api/                  endpoints and the two pages
 policy.json                   the rules, as config
 demo/seed_mailbox.py          22 synthetic messages
-tests/                        109 tests, no API key and no mail server needed
+tests/                        144 tests, no API key and no mail server needed
 ```
 
 ---
@@ -260,6 +273,7 @@ tests/                        109 tests, no API key and no mail server needed
 | `POST` | `/emails/{id}/approvals` | n8n | Park the message with the run's resume URL |
 | `POST` | `/emails/{id}/execute` | n8n | File, archive, draft or send |
 | `POST` | `/digest` | n8n | Send the scheduled summary |
+| `POST` | `/telegram/poll` | n8n | Apply the buttons and commands from Telegram |
 | `GET` | `/review` | browser | The review queue |
 | `GET` | `/inbox` | browser | What arrived and what happened to it |
 | `GET` | `/api/approvals` | browser | Messages awaiting a verdict |
@@ -307,7 +321,7 @@ Secrets and endpoints live in `.env`; the rules live in `policy.json`.
 | `SMTP_HOST` / `SMTP_PORT` | Where replies are sent; empty means drafts only | `greenmail` / `3025` |
 | `MAIL_SIGNATURE` | Appended to every reply | – |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Digest destination; empty disables it | – |
-| `PUBLIC_URL` | What the digest links back to | `http://localhost:8501` |
+| `PUBLIC_URL` | What the digest links back to. Telegram rejects link buttons to a private address, so on localhost the digest ships with its decision buttons and no links | `http://localhost:8501` |
 | `POLICY_PATH` | The rules file | `policy.json` |
 | `DATABASE_PATH` | SQLite log | `data/triage.db` |
 
@@ -330,7 +344,7 @@ pytest
 ruff check .
 ```
 
-109 tests, no API key and no mail server required. They cover the parts that are easy to get
+144 tests, no API key and no mail server required. They cover the parts that are easy to get
 wrong: header pre-filters and body extraction from real message shapes, the forced tool call
 and everything the analyser refuses to accept from the model, every branch of the policy
 including its failure modes, the threading headers on a reply, the kill switch, and a resume
