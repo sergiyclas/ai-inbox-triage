@@ -15,12 +15,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
-Category = Literal["billing", "technical", "refund", "spam", "other"]
-Priority = Literal["low", "medium", "high"]
 ResolvedBy = Literal["ai", "human"]
-
-CATEGORIES = get_args(Category)
-PRIORITIES = get_args(Priority)
 
 EmailCategory = Literal[
     "client",

@@ -368,3 +368,62 @@ tr:last-child td {
         grid-template-columns: 1fr;
     }
 }
+
+textarea {
+    width: 100%;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+    resize: vertical;
+    margin-bottom: 16px;
+}
+
+textarea:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.reasoning.held {
+    background: #fdf3e6;
+    border-left-color: var(--medium);
+}
+
+.reasoning.held strong {
+    color: var(--medium);
+}
+
+button.secondary {
+    background: var(--card);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+}
+
+button.secondary:hover {
+    background: var(--accent-soft);
+}
+
+button.ghost {
+    background: transparent;
+    color: var(--ink-soft);
+    border: 1px solid var(--line);
+}
+
+button.ghost:hover {
+    background: var(--paper);
+    color: var(--ink);
+}
+
+.policy-row {
+    grid-template-columns: 1fr auto;
+}
+
+.muted {
+    color: var(--ink-soft);
+    font-size: 13px;
+    margin-top: 2px;
+}

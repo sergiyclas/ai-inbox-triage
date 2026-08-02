@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from service.config import get_settings
-from service.storage import db, emails
+from service.storage import emails
 
 
 @pytest.fixture(autouse=True)
@@ -14,7 +14,6 @@ def environment(tmp_path, monkeypatch):
     """Isolate every test from the developer's .env and database file."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
-    monkeypatch.setenv("CONFIDENCE_THRESHOLD", "0.8")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "")
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "triage.db"))
@@ -26,7 +25,6 @@ def environment(tmp_path, monkeypatch):
     monkeypatch.setenv("IMAP_FOLDER", "INBOX")
     monkeypatch.setenv("MAILBOX_ADDRESS", "me@example.com")
     get_settings.cache_clear()
-    db.init_db()
     emails.init_db()
     yield
     get_settings.cache_clear()

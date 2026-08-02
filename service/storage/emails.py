@@ -250,3 +250,44 @@ def counts_by_status() -> dict[str, int]:
             "SELECT status, COUNT(*) AS count FROM emails GROUP BY status"
         ).fetchall()
         return {row["status"]: row["count"] for row in rows}
+
+
+def _tally(conn, column: str, where: str = "") -> dict[str, int]:
+    rows = conn.execute(
+        f"SELECT {column} AS key, COUNT(*) AS count FROM emails "
+        f"WHERE {column} IS NOT NULL {where} GROUP BY key ORDER BY count DESC, key"
+    ).fetchall()
+    return {row["key"]: row["count"] for row in rows}
+
+
+def overview() -> dict[str, Any]:
+    with connect() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
+        needs_reply = conn.execute(
+            "SELECT COUNT(*) FROM emails WHERE needs_reply = 1"
+        ).fetchone()[0]
+        statuses = {
+            row["status"]: row["count"]
+            for row in conn.execute(
+                "SELECT status, COUNT(*) AS count FROM emails GROUP BY status"
+            ).fetchall()
+        }
+        by_category = _tally(conn, "category")
+        by_action = _tally(conn, "final_action")
+        by_decider = _tally(conn, "resolved_by")
+        analysed = conn.execute(
+            "SELECT AVG(confidence) FROM emails WHERE confidence IS NOT NULL"
+        ).fetchone()[0]
+
+    return {
+        "total": total,
+        "needs_reply": needs_reply,
+        "pending": statuses.get(STATUS_PENDING, 0),
+        "done": statuses.get(STATUS_DONE, 0),
+        "skipped_by_headers": statuses.get(STATUS_SKIPPED, 0),
+        "by_category": by_category,
+        "by_action": by_action,
+        "handled_automatically": by_decider.get("ai", 0),
+        "handled_by_a_person": by_decider.get("human", 0),
+        "average_confidence": round(analysed, 3) if analysed else 0.0,
+    }
