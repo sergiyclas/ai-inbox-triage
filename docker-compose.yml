@@ -11,6 +11,24 @@ services:
       - "${TRIAGE_API_PORT:-8501}:8501"
     volumes:
       - triage-data:/app/data
+    depends_on:
+      - greenmail
+
+  # A throwaway mail server so the project has a working mailbox out of the box.
+  # Point IMAP_HOST/SMTP_HOST at your own provider to use a real one.
+  greenmail:
+    image: greenmail/standalone:2.1.11
+    container_name: greenmail
+    restart: unless-stopped
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.all
+        -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.auth.disabled
+        -Dgreenmail.users.login=email
+    ports:
+      - "${GREENMAIL_IMAP_PORT:-8543}:3143"
+      - "${GREENMAIL_SMTP_PORT:-8525}:3025"
 
   n8n:
     image: docker.n8n.io/n8nio/n8n:2.33.3

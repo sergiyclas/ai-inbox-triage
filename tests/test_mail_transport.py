@@ -226,3 +226,59 @@ def test_a_transport_failure_is_reported_and_the_email_stays_open(
 
 def test_executing_an_unknown_email_is_a_404(client):
     assert client.post("/emails/999/execute", json={}).status_code == 404
+
+
+class FakeImap:
+    """An IMAP server with no Drafts folder, like a fresh mailbox."""
+
+    def __init__(self):
+        self.created = []
+        self.appended = 0
+
+    def append(self, folder, flags, when, raw):
+        self.appended += 1
+        if folder not in self.created:
+            return "NO", [b"[TRYCREATE] APPEND failed. No such folder : Drafts"]
+        return "OK", [b"APPEND completed"]
+
+    def create(self, folder):
+        self.created.append(folder)
+        return "OK", [b"CREATE completed"]
+
+    def subscribe(self, folder):
+        return "OK", [b"SUBSCRIBE completed"]
+
+
+def test_a_missing_drafts_folder_is_created_and_the_draft_retried(monkeypatch):
+    """[TRYCREATE] is IMAP for 'make the folder and try again'."""
+    from contextlib import contextmanager
+
+    server = FakeImap()
+
+    @contextmanager
+    def fake_connect():
+        yield server
+
+    monkeypatch.setattr(outbox, "connect", fake_connect)
+
+    outbox.save_draft(EMAIL, "Sending it today.")
+
+    assert server.created == ["Drafts"]
+    assert server.appended == 2
+
+
+def test_a_draft_that_keeps_failing_is_reported(monkeypatch):
+    from contextlib import contextmanager
+
+    class Stubborn(FakeImap):
+        def create(self, folder):
+            return "NO", [b"CREATE failed"]
+
+    @contextmanager
+    def fake_connect():
+        yield Stubborn()
+
+    monkeypatch.setattr(outbox, "connect", fake_connect)
+
+    with pytest.raises(MailboxError, match="could not save the draft"):
+        outbox.save_draft(EMAIL, "Sending it today.")

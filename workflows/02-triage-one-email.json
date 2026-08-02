@@ -1,0 +1,262 @@
+{
+  "id": "triageOneEmail01",
+  "name": "Triage one email",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000011",
+      "name": "Email handed over",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -280,
+        300
+      ],
+      "webhookId": "a1b2c3d4-0000-4000-8000-0000000000f1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://triage-api:8501/emails/' + $json.body.email_id + '/analyze' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000012",
+      "name": "Read and draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -40,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1b2c3d4-0000-4000-8000-0000000000c1",
+              "leftValue": "={{ $json.decision }}",
+              "rightValue": "auto",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000013",
+      "name": "Cleared by policy?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://triage-api:8501/emails/' + $json.email_id + '/execute' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resolved_by: 'ai' }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000014",
+      "name": "Carry it out",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://triage-api:8501/emails/' + $json.email_id + '/approvals' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resume_url: $execution.resumeUrl }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000015",
+      "name": "Ask the owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000016",
+      "name": "Wait for the verdict",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        460
+      ],
+      "webhookId": "a1b2c3d4-0000-4000-8000-0000000000f2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://triage-api:8501/emails/' + $json.body.email_id + '/execute' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resolved_by: $json.body.resolved_by, action: $json.body.action, reply: $json.body.reply }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000017",
+      "name": "Carry out the verdict",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## One run per message\nThe service summarises the message and, when a reply is due, writes it. It also returns the policy's verdict, so the branch below reads as one comparison.",
+        "width": 420,
+        "height": 200,
+        "color": 7
+      },
+      "id": "a1b2c3d4-0000-4000-8000-00000000001a",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Cleared\nCheap or reversible, and nothing sensitive in it. Filed, archived or answered without anyone being asked.",
+        "width": 300,
+        "height": 150,
+        "color": 4
+      },
+      "id": "a1b2c3d4-0000-4000-8000-00000000001b",
+      "name": "Auto note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Held back\nMoney, a client, or something the model could not answer. The run pauses here until the review queue resumes it with the reviewer's verdict and their edited text.",
+        "width": 700,
+        "height": 140,
+        "color": 3
+      },
+      "id": "a1b2c3d4-0000-4000-8000-00000000001c",
+      "name": "Human note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        620
+      ]
+    }
+  ],
+  "connections": {
+    "Email handed over": {
+      "main": [
+        [
+          {
+            "node": "Read and draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read and draft": {
+      "main": [
+        [
+          {
+            "node": "Cleared by policy?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleared by policy?": {
+      "main": [
+        [
+          {
+            "node": "Carry it out",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the owner": {
+      "main": [
+        [
+          {
+            "node": "Wait for the verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for the verdict": {
+      "main": [
+        [
+          {
+            "node": "Carry out the verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
