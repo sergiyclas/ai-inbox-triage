@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from service.config import get_settings
-from service.storage import db
+from service.storage import db, emails
 
 
 @pytest.fixture(autouse=True)
@@ -15,9 +15,17 @@ def environment(tmp_path, monkeypatch):
     monkeypatch.setenv("CONFIDENCE_THRESHOLD", "0.8")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "")
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "tickets.db"))
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "triage.db"))
+    monkeypatch.setenv("IMAP_HOST", "mail.test")
+    monkeypatch.setenv("IMAP_PORT", "3143")
+    monkeypatch.setenv("IMAP_USER", "me@example.com")
+    monkeypatch.setenv("IMAP_PASSWORD", "secret")
+    monkeypatch.setenv("IMAP_SSL", "false")
+    monkeypatch.setenv("IMAP_FOLDER", "INBOX")
+    monkeypatch.setenv("MAILBOX_ADDRESS", "me@example.com")
     get_settings.cache_clear()
     db.init_db()
+    emails.init_db()
     yield
     get_settings.cache_clear()
 

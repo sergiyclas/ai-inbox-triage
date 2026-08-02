@@ -1,0 +1,166 @@
+"""Storage for the mailbox: one row per message, plus the IMAP read watermark."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from service.mail.message import InboundEmail
+from service.storage.connection import connect, now
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS emails (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id       TEXT    NOT NULL UNIQUE,
+    thread_key       TEXT    NOT NULL,
+    uid              INTEGER,
+    sender           TEXT    NOT NULL,
+    sender_name      TEXT    NOT NULL DEFAULT '',
+    recipients       TEXT    NOT NULL DEFAULT '',
+    subject          TEXT    NOT NULL,
+    body             TEXT    NOT NULL,
+    received_at      TEXT    NOT NULL,
+    prefilter        TEXT,
+
+    summary          TEXT,
+    category         TEXT,
+    needs_reply      INTEGER,
+    urgency          TEXT,
+    proposed_action  TEXT,
+    draft_reply      TEXT,
+    confidence       REAL,
+    reasoning        TEXT,
+
+    decision         TEXT,
+    decision_reason  TEXT,
+    resume_url       TEXT,
+
+    final_action     TEXT,
+    final_reply      TEXT,
+    resolved_by      TEXT,
+    resolved_at      TEXT,
+    digest_sent_at   TEXT,
+
+    status           TEXT    NOT NULL,
+    ingested_at      TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS emails_status ON emails (status);
+CREATE INDEX IF NOT EXISTS emails_thread ON emails (thread_key);
+
+CREATE TABLE IF NOT EXISTS mailbox_state (
+    folder    TEXT PRIMARY KEY,
+    last_uid  INTEGER NOT NULL,
+    polled_at TEXT    NOT NULL
+);
+"""
+
+#: Straight from the mailbox, nothing decided yet.
+STATUS_INGESTED = "ingested"
+#: The headers alone were enough; the model was never called.
+STATUS_SKIPPED = "skipped"
+#: The model has read it and a decision is recorded.
+STATUS_ANALYZED = "analyzed"
+#: Parked, waiting for a person.
+STATUS_PENDING = "pending"
+#: The action was carried out.
+STATUS_DONE = "done"
+
+
+def init_db() -> None:
+    with connect() as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(SCHEMA)
+
+
+def get_last_uid(folder: str) -> int:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT last_uid FROM mailbox_state WHERE folder = ?", (folder,)
+        ).fetchone()
+        return int(row["last_uid"]) if row else 0
+
+
+def set_last_uid(folder: str, last_uid: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO mailbox_state (folder, last_uid, polled_at) VALUES (?, ?, ?)
+            ON CONFLICT (folder) DO UPDATE SET last_uid = excluded.last_uid,
+                                               polled_at = excluded.polled_at
+            """,
+            (folder, last_uid, now()),
+        )
+
+
+def insert(email: InboundEmail, uid: int | None = None) -> int | None:
+    """Store a freshly fetched message. Returns None when it is already known."""
+    status = STATUS_INGESTED if email.needs_analysis else STATUS_SKIPPED
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT OR IGNORE INTO emails
+                (message_id, thread_key, uid, sender, sender_name, recipients,
+                 subject, body, received_at, prefilter, status, ingested_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                email.message_id,
+                email.thread_key,
+                uid,
+                email.sender,
+                email.sender_name,
+                email.recipients,
+                email.subject,
+                email.body,
+                email.received_at,
+                email.prefilter,
+                status,
+                now(),
+            ),
+        )
+        return int(cursor.lastrowid) if cursor.rowcount else None
+
+
+def get(email_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_by_status(status: str) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM emails WHERE status = ? ORDER BY id", (status,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def list_recent(limit: int = 30) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM emails ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def thread_history(thread_key: str, before_id: int) -> list[dict[str, Any]]:
+    """Earlier messages in the same thread, oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT subject, sender, body, final_reply
+              FROM emails
+             WHERE thread_key = ? AND id < ?
+             ORDER BY id
+            """,
+            (thread_key, before_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def counts_by_status() -> dict[str, int]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT status, COUNT(*) AS count FROM emails GROUP BY status"
+        ).fetchall()
+        return {row["status"]: row["count"] for row in rows}
