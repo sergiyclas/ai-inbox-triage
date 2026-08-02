@@ -141,19 +141,22 @@ def test_a_tap_applies_the_verdict_and_reports_back(client, seed_email, monkeypa
     )
     keyboard = telegram_buttons.decision_keyboard({"id": email_id, "draft_reply": "x"})
 
-    toast = telegram_buttons.handle(callback(email_id, keyboard=keyboard))
+    toast, announcement = telegram_buttons.handle(callback(email_id, keyboard=keyboard))
 
     assert resumed[0]["resolved_by"] == "human"
     assert "Sent to Oksana Palenko" in toast
+    # A toast is invisible in a channel, so the same thing is said out loud.
+    assert "Sent to Oksana Palenko" in announcement
     assert tapped["keyboards"][0] == []
 
 
 def test_a_tap_on_an_email_that_was_already_decided_says_so(client, seed_email, tapped):
     email_id = seed_email()
 
-    toast = telegram_buttons.handle(callback(email_id))
+    toast, announcement = telegram_buttons.handle(callback(email_id))
 
     assert "not awaiting review" in toast
+    assert "not awaiting review" in announcement
 
 
 def test_a_tap_that_cannot_reach_n8n_says_so(client, seed_email, monkeypatch, tapped):
@@ -167,7 +170,7 @@ def test_a_tap_that_cannot_reach_n8n_says_so(client, seed_email, monkeypatch, ta
 
     monkeypatch.setattr("service.verdict.httpx.post", refuse)
 
-    assert "could not resume" in telegram_buttons.handle(callback(email_id))
+    assert "could not resume" in telegram_buttons.handle(callback(email_id))[0]
 
 
 def test_the_poll_cursor_moves_so_a_tap_is_never_applied_twice(
@@ -208,9 +211,14 @@ def test_polling_without_telegram_is_a_no_op(client, monkeypatch):
 
 
 def _ok():
+    """Patching httpx.post patches it for notify too, so this has to look real."""
+
     class Response:
         def raise_for_status(self):
             return None
+
+        def json(self):
+            return {"ok": True, "result": {"message_id": 1}}
 
     return Response()
 
@@ -255,9 +263,10 @@ def test_showing_a_draft_posts_it_with_its_decisions(client, seed_email, monkeyp
     )
     emails.mark_awaiting(email_id, "http://n8n:5678/webhook-waiting/1")
 
-    toast = telegram_buttons.handle(callback(email_id, verdict="show"))
+    toast, announcement = telegram_buttons.handle(callback(email_id, verdict="show"))
 
     assert toast == "Draft below"
+    assert announcement is None
     text, keyboard = posted[0]
     assert "Sending it today" in text
     assert [b["callback_data"] for row in keyboard for b in row] == [
@@ -267,19 +276,95 @@ def test_showing_a_draft_posts_it_with_its_decisions(client, seed_email, monkeyp
     ]
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("/edit 12 New text", ("edit", 12, "New text")),
-        ("/add 3 one more line", ("add", 3, "one more line")),
-        ("/edit@triage_bot 4 hi there", ("edit", 4, "hi there")),
-        ("/edit 12", None),
-        ("/delete 12 text", None),
-        ("just a message", None),
-    ],
-)
-def test_edit_commands_are_parsed(text, expected):
-    assert telegram_buttons.parse_command(text) == expected
+def test_plain_text_is_not_a_command():
+    assert telegram_buttons.apply_command("just a message") is None
+
+
+def test_an_unknown_command_says_so(client, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify, "send", lambda text, keyboard=None: bool(posted.append(text)) or True
+    )
+
+    note = telegram_buttons.apply_command("/delete 12")
+
+    assert note == "unknown /delete"
+    assert "/help" in posted[0]
+
+
+def test_help_lists_the_commands(client, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify, "send", lambda text, keyboard=None: bool(posted.append(text)) or True
+    )
+
+    telegram_buttons.apply_command("/help")
+
+    for command in ("/list", "/show", "/edit", "/add", "/digest", "/status"):
+        assert command in posted[0]
+
+
+def test_status_reports_the_counts_and_the_posture(client, seed_email, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify, "send", lambda text, keyboard=None: bool(posted.append(text)) or True
+    )
+    seed_email()
+
+    telegram_buttons.apply_command("/status")
+
+    assert "Triage service is up" in posted[0]
+    assert "sending on its own: off" in posted[0]
+
+
+def test_list_shows_what_is_waiting_now_with_buttons(client, seed_email, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify,
+        "send",
+        lambda text, keyboard=None: bool(posted.append((text, keyboard))) or True,
+    )
+    email_id = _pending_with_draft(seed_email)
+
+    note = telegram_buttons.apply_command("/list")
+
+    assert note == "listed 1"
+    text, keyboard = posted[0]
+    assert "1 waiting right now" in text
+    assert keyboard[0][0]["callback_data"] == f"v:show:{email_id}"
+
+
+def test_list_says_so_when_the_queue_is_empty(client, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify, "send", lambda text, keyboard=None: bool(posted.append(text)) or True
+    )
+
+    assert telegram_buttons.apply_command("/list") == "nothing waiting"
+    assert "Nothing is waiting" in posted[0]
+
+
+def test_show_needs_a_number(client, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify, "send", lambda text, keyboard=None: bool(posted.append(text)) or True
+    )
+
+    assert telegram_buttons.apply_command("/show later") == "show: bad id"
+    assert "Use /show" in posted[0]
+
+
+def test_show_posts_the_draft_for_one_message(client, seed_email, monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        telegram_buttons.notify,
+        "send",
+        lambda text, keyboard=None: bool(posted.append(text)) or True,
+    )
+    email_id = _pending_with_draft(seed_email)
+
+    assert telegram_buttons.apply_command(f"/show {email_id}") == f"showed {email_id}"
+    assert "Sending it today" in posted[0]
 
 
 def test_edit_replaces_the_draft_and_shows_it_again(client, seed_email, monkeypatch):

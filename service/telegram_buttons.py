@@ -4,8 +4,8 @@ Nothing is sent from the digest itself: it only offers to show a draft. The
 decisions live under the draft, next to the text they would send, because
 approving a letter you cannot read is the thing this project exists to avoid.
 
-The text can be rewritten from the phone too - `/edit` replaces a draft,
-`/add` appends to it - and the updated draft comes back with its buttons.
+Everything the reviewer needs to know is said as a message, never only as a
+toast: a channel does not show toasts, so a silent tap looks like a dead bot.
 
 Telegram cannot push anything to a service with no public HTTPS endpoint, so the
 service pulls: the n8n scheduler calls `POST /telegram/poll` and every tap and
@@ -29,13 +29,35 @@ OFFSET_KEY = "telegram_update_offset"
 #: Buttons get unreadable past a handful of messages; the rest are a link away.
 MAX_BUTTON_ROWS = 5
 DRAFT_LIMIT = 2500
+SUMMARY_LIMIT = 110
 
 LABELS = {"send": "✅ Send as is", "draft": "📄 Save to Drafts", "skip": "✕ Nothing to send"}
 DONE = {
     "send": "Sent to {who}",
-    "draft": "Waiting in your Drafts folder",
-    "skip": "Filed, nothing sent",
+    "draft": "Draft for {who} is waiting in your Drafts folder",
+    "skip": "Filed, nothing sent to {who}",
 }
+ICONS = {"send": "✅", "draft": "📄", "skip": "✕"}
+
+HELP_LINES = [
+    "*What I understand*",
+    "/list - what is waiting right now, with buttons",
+    "/show 3 - the full draft for one message",
+    "/edit 3 your text - replace that draft",
+    "/add 3 your text - append to it",
+    "/digest - send the summary now",
+    "/status - whether I am up, and how I am configured",
+]
+
+COMMANDS = [
+    {"command": "list", "description": "What is waiting right now"},
+    {"command": "status", "description": "Is the service up, and how it is set"},
+    {"command": "digest", "description": "Send the summary now"},
+    {"command": "show", "description": "Show the draft for one message"},
+    {"command": "edit", "description": "Replace a draft"},
+    {"command": "add", "description": "Append to a draft"},
+    {"command": "help", "description": "List the commands"},
+]
 
 
 def is_public_url(url: str) -> bool:
@@ -53,9 +75,18 @@ def is_public_url(url: str) -> bool:
     return "." in host and not host.startswith(("10.", "192.168.", "172.16."))
 
 
+def _who(email: dict[str, Any] | None) -> str:
+    email = email or {}
+    return email.get("sender_name") or email.get("sender") or "the sender"
+
+
 def _short_name(email: dict[str, Any]) -> str:
-    who = email.get("sender_name") or email.get("sender") or "unknown"
-    return who.split()[0][:18]
+    return _who(email).split()[0][:18]
+
+
+def _shorten(text: str, limit: int = SUMMARY_LIMIT) -> str:
+    flat = " ".join((text or "").split())
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
 
 def build_keyboard(waiting: list[dict[str, Any]], review_url: str, inbox_url: str) -> notify.Keyboard:
@@ -63,12 +94,7 @@ def build_keyboard(waiting: list[dict[str, Any]], review_url: str, inbox_url: st
     keyboard: notify.Keyboard = []
     row: list[dict[str, Any]] = []
     for email in waiting[:MAX_BUTTON_ROWS]:
-        row.append(
-            {
-                "text": f"👁 {_short_name(email)}",
-                "callback_data": f"v:show:{email['id']}",
-            }
-        )
+        row.append({"text": f"👁 {_short_name(email)}", "callback_data": f"v:show:{email['id']}"})
         if len(row) == 2:
             keyboard.append(row)
             row = []
@@ -106,10 +132,9 @@ def decision_keyboard(email: dict[str, Any]) -> notify.Keyboard:
 def render_draft(email: dict[str, Any]) -> str:
     """The full reply, plus how to change it without leaving the chat."""
     email_id = email["id"]
-    who = email.get("sender_name") or email.get("sender") or "unknown"
     draft = (email.get("draft_reply") or "").strip()
     lines = [
-        f"✉️ *Reply to {notify.escape(who)}*",
+        f"✉️ *Reply to {notify.escape(_who(email))}*",
         f"_{notify.escape(email.get('subject') or '')}_",
         "",
     ]
@@ -127,25 +152,13 @@ def render_draft(email: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def show_draft(email_id: int) -> str:
-    email = emails.get(email_id)
-    if email is None:
-        return "That message is gone"
-    if email["status"] != emails.STATUS_PENDING:
-        return "Already decided"
-    notify.send(render_draft(email), decision_keyboard(email))
-    return "Draft below"
-
-
 def strip_row(keyboard: notify.Keyboard, email_id: int) -> notify.Keyboard:
     """Drop the buttons belonging to a message that has just been decided."""
     marker = f":{email_id}"
     trimmed = []
     for row in keyboard:
         kept = [
-            button
-            for button in row
-            if not str(button.get("callback_data", "")).endswith(marker)
+            button for button in row if not str(button.get("callback_data", "")).endswith(marker)
         ]
         if kept:
             trimmed.append(kept)
@@ -162,35 +175,101 @@ def parse(callback_data: str) -> tuple[str, int] | None:
         return None
 
 
-def parse_command(text: str) -> tuple[str, int, str] | None:
-    """`/edit 12 some text` or `/add 12 some text`."""
-    parts = (text or "").strip().split(maxsplit=2)
-    if len(parts) < 3:
-        return None
-    command = parts[0].lstrip("/").split("@")[0].lower()
-    if command not in ("edit", "add"):
-        return None
-    try:
-        return command, int(parts[1]), parts[2].strip()
-    except ValueError:
-        return None
+def handle(callback: dict[str, Any]) -> tuple[str, str | None]:
+    """Apply one tap.
 
-
-def apply_command(text: str) -> str | None:
-    """Rewrite a draft from the chat. Returns a note, or None if not a command."""
-    parsed = parse_command(text)
+    Returns the toast for the tapping device and, when there is something to
+    say, a line to post in the chat as well.
+    """
+    parsed = parse(callback.get("data") or "")
     if parsed is None:
-        return None
+        return "That button is no longer valid", "⚠️ That button belongs to an older message"
 
-    command, email_id, addition = parsed
+    verdict, email_id = parsed
+    email = emails.get(email_id)
+    who = _who(email)
+
+    if verdict == "show":
+        if email is None:
+            return "Gone", f"⚠️ Message {email_id} is gone"
+        if email["status"] != emails.STATUS_PENDING:
+            return "Already handled", f"✔️ {who} was already handled, nothing waiting"
+        notify.send(render_draft(email), decision_keyboard(email))
+        return "Draft below", None
+
+    try:
+        apply(email_id, verdict)
+    except VerdictError as exc:
+        logger.info("Tap on email %s rejected: %s", email_id, exc)
+        return str(exc), f"⚠️ {who}: {exc}"
+
+    message = callback.get("message") or {}
+    keyboard = (message.get("reply_markup") or {}).get("inline_keyboard")
+    if keyboard and message.get("message_id"):
+        notify.replace_keyboard(message["message_id"], strip_row(keyboard, email_id))
+
+    done = DONE[verdict].format(who=who)
+    return done, f"{ICONS[verdict]} {done}"
+
+
+def status_text() -> str:
+    from service import policy
+
+    settings = get_settings()
+    counts = emails.counts_by_status()
+    lines = [
+        "🟢 *Triage service is up*",
+        notify.escape(f"waiting for you: {counts.get(emails.STATUS_PENDING, 0)}"),
+        notify.escape(f"handled: {counts.get(emails.STATUS_DONE, 0)}"),
+        notify.escape(f"filed from headers: {counts.get(emails.STATUS_SKIPPED, 0)}"),
+        "",
+        notify.escape(f"mailbox: {'connected' if settings.mailbox_enabled else 'not configured'}"),
+        notify.escape(
+            f"sending on its own: {'on' if policy.load()['auto_send_enabled'] else 'off'}"
+        ),
+        notify.escape(f"archiving: {'on' if settings.archive_enabled else 'off'}"),
+    ]
+    return "\n".join(lines)
+
+
+def list_waiting() -> str:
+    waiting = emails.list_by_status(emails.STATUS_PENDING)
+    if not waiting:
+        notify.send("📭 " + notify.escape("Nothing is waiting for you right now."))
+        return "nothing waiting"
+
+    lines = [f"📥 *{len(waiting)} waiting right now*", ""]
+    for position, email in enumerate(waiting[:MAX_BUTTON_ROWS], start=1):
+        summary = _shorten(email.get("summary") or email.get("subject") or "")
+        lines.append(f"{position}\\. *{notify.escape(_who(email))}* – {notify.escape(summary)}")
+    if len(waiting) > MAX_BUTTON_ROWS:
+        lines.append(notify.escape(f"…and {len(waiting) - MAX_BUTTON_ROWS} more in the queue"))
+
+    public = get_settings().public_url
+    notify.send("\n".join(lines), build_keyboard(waiting, f"{public}/review", f"{public}/inbox"))
+    return f"listed {len(waiting)}"
+
+
+def rewrite_draft(command: str, rest: str) -> str:
+    parts = rest.strip().split(maxsplit=1)
+    if len(parts) < 2 or not parts[0].isdigit():
+        notify.send(notify.escape(f"Use /{command} <id> <text>"))
+        return f"{command}: bad arguments"
+
+    email_id = int(parts[0])
     email = emails.get(email_id)
     if email is None:
-        return f"No message {email_id}"
+        notify.send(notify.escape(f"No message {email_id}"))
+        return f"{command}: unknown"
     if email["status"] != emails.STATUS_PENDING:
-        return f"Message {email_id} is not awaiting review"
+        notify.send(notify.escape(f"Message {email_id} is not awaiting review"))
+        return f"{command}: not awaiting review"
 
     current = (email.get("draft_reply") or "").strip()
-    updated = addition if command == "edit" else (f"{current}\n\n{addition}" if current else addition)
+    addition = parts[1].strip()
+    updated = (
+        addition if command == "edit" else (f"{current}\n\n{addition}" if current else addition)
+    )
     emails.update_draft(email_id, updated)
 
     refreshed = emails.get(email_id) or {}
@@ -198,34 +277,50 @@ def apply_command(text: str) -> str | None:
     return f"Draft {email_id} updated"
 
 
-def _who(email_id: int) -> str:
-    email = emails.get(email_id) or {}
-    return email.get("sender_name") or email.get("sender") or "the sender"
+def apply_command(text: str) -> str | None:
+    """Handle a chat command. Returns a note, or None if it was not one."""
+    stripped = (text or "").strip()
+    if not stripped.startswith("/"):
+        return None
+
+    word, _, rest = stripped.partition(" ")
+    command = word.lstrip("/").split("@")[0].lower()
+
+    if command == "help":
+        notify.send("\n".join([HELP_LINES[0], *(notify.escape(line) for line in HELP_LINES[1:])]))
+        return "help"
+    if command == "status":
+        notify.send(status_text())
+        return "status"
+    if command == "list":
+        return list_waiting()
+    if command == "digest":
+        from service import digest
+
+        public = get_settings().public_url
+        result = digest.send(f"{public}/review", skip_when_empty=False)
+        return f"digest sent={result['sent']}"
+    if command == "show":
+        argument = rest.strip().split(" ")[0] if rest.strip() else ""
+        if not argument.isdigit():
+            notify.send(notify.escape("Use /show <id>, for example /show 3"))
+            return "show: bad id"
+        email = emails.get(int(argument))
+        if email is None:
+            notify.send(notify.escape(f"No message {argument}"))
+            return "show: unknown"
+        notify.send(render_draft(email), decision_keyboard(email))
+        return f"showed {argument}"
+    if command in ("edit", "add"):
+        return rewrite_draft(command, rest)
+
+    notify.send(notify.escape(f"I do not know /{command}. Try /help"))
+    return f"unknown /{command}"
 
 
-def handle(callback: dict[str, Any]) -> str:
-    """Apply one tap. Returns the toast shown on the reviewer's phone."""
-    parsed = parse(callback.get("data") or "")
-    if parsed is None:
-        return "Sorry, that button is no longer valid"
-
-    verdict, email_id = parsed
-    if verdict == "show":
-        return show_draft(email_id)
-
-    who = _who(email_id)
-    try:
-        apply(email_id, verdict)
-    except VerdictError as exc:
-        logger.info("Tap on email %s rejected: %s", email_id, exc)
-        return str(exc)
-
-    message = callback.get("message") or {}
-    keyboard = (message.get("reply_markup") or {}).get("inline_keyboard")
-    if keyboard and message.get("message_id"):
-        notify.replace_keyboard(message["message_id"], strip_row(keyboard, email_id))
-
-    return DONE[verdict].format(who=who)
+def register_commands() -> None:
+    """Offer the command list to Telegram clients. Best effort."""
+    notify.set_commands(COMMANDS)
 
 
 def poll() -> dict[str, Any]:
@@ -241,8 +336,11 @@ def poll() -> dict[str, Any]:
         offset = max(offset, int(update.get("update_id", 0)) + 1)
         callback = update.get("callback_query")
         if callback:
-            toast = handle(callback)
+            toast, announcement = handle(callback)
             notify.acknowledge(callback.get("id", ""), toast)
+            if announcement:
+                # A toast is invisible on a channel post, so say it out loud.
+                notify.send(notify.escape(announcement))
             handled.append(toast)
             continue
         posted = update.get("channel_post") or update.get("message") or {}
@@ -252,4 +350,6 @@ def poll() -> dict[str, Any]:
 
     if updates:
         state.set(OFFSET_KEY, str(offset))
+    if handled:
+        logger.info("Telegram: applied %s", "; ".join(handled))
     return {"handled": len(handled), "results": handled}
