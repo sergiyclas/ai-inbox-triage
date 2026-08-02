@@ -9,7 +9,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from service import policy
+from service import digest, policy
 from service.config import get_settings
 from service.storage import emails
 
@@ -73,6 +73,29 @@ def record_decision(email_id: int, request: ReviewDecision) -> dict:
         ) from exc
 
     return {**payload, "verdict": request.verdict, "status": "resumed"}
+
+
+class DigestRequest(BaseModel):
+    review_url: str | None = None
+    skip_when_empty: bool = True
+
+
+@router.post("/digest")
+def send_digest(request: DigestRequest) -> dict:
+    """One summary of everything since the last one, on the schedule n8n owns."""
+    review_url = request.review_url or get_settings().public_url + "/review"
+    return digest.send(review_url, skip_when_empty=request.skip_when_empty)
+
+
+@router.get("/api/digest/preview")
+def preview_digest() -> dict:
+    collected = digest.collect()
+    return {
+        "arrived": collected["arrived"],
+        "waiting": len(collected["waiting"]),
+        "handled": collected["handled"],
+        "message": digest.render(collected, get_settings().public_url + "/review"),
+    }
 
 
 @router.get("/api/overview")

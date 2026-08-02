@@ -244,6 +244,26 @@ def thread_history(thread_key: str, before_id: int) -> list[dict[str, Any]]:
         return [dict(row) for row in rows]
 
 
+def since_last_digest() -> list[dict[str, Any]]:
+    """Messages that have not been reported yet, oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM emails WHERE digest_sent_at IS NULL ORDER BY id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def mark_digested(email_ids: list[int]) -> None:
+    if not email_ids:
+        return
+    placeholders = ",".join("?" * len(email_ids))
+    with connect() as conn:
+        conn.execute(
+            f"UPDATE emails SET digest_sent_at = ? WHERE id IN ({placeholders})",
+            (now(), *email_ids),
+        )
+
+
 def counts_by_status() -> dict[str, int]:
     with connect() as conn:
         rows = conn.execute(
