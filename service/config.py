@@ -48,6 +48,7 @@ class Settings:
     telegram_bot_token: str
     telegram_chat_id: str
     database_path: Path
+    policy_path: Path
     imap_host: str
     imap_port: int
     imap_user: str
@@ -74,9 +75,12 @@ def _flag(name: str, *, default: bool) -> bool:
 
 @lru_cache
 def get_settings() -> Settings:
-    database_path = Path(os.getenv("DATABASE_PATH", "data/tickets.db"))
+    database_path = Path(os.getenv("DATABASE_PATH", "data/triage.db"))
     if not database_path.is_absolute():
         database_path = BASE_DIR / database_path
+    policy_path = Path(os.getenv("POLICY_PATH", "policy.json"))
+    if not policy_path.is_absolute():
+        policy_path = BASE_DIR / policy_path
     return Settings(
         anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", ""),
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001"),
@@ -84,6 +88,7 @@ def get_settings() -> Settings:
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", ""),
         database_path=database_path,
+        policy_path=policy_path,
         imap_host=os.getenv("IMAP_HOST", ""),
         imap_port=int(os.getenv("IMAP_PORT", "993")),
         imap_user=os.getenv("IMAP_USER", ""),
