@@ -93,6 +93,10 @@ reviewer reassigning a category to resume it, and the resulting statistics.*
 
 ![Recent tickets](docs/07-stats-recent.png)
 
+**Telegram channel** – one notification per resolved ticket, from both branches
+
+![Telegram channel](docs/08-telegram-channel.png)
+
 </details>
 
 ---
