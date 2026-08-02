@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from service.api import mailbox, pages, routes
+from service.api import execute, mailbox, pages, routes
 from service.config import STATIC_DIR
 from service.storage import db, emails
 
@@ -34,6 +34,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(routes.router)
     app.include_router(mailbox.router)
+    app.include_router(execute.router)
     app.include_router(pages.router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

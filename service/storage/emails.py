@@ -179,6 +179,34 @@ def auto_sends_since(cutoff: str) -> int:
         return int(row[0])
 
 
+def mark_awaiting(email_id: int, resume_url: str) -> bool:
+    with connect() as conn:
+        cursor = conn.execute(
+            "UPDATE emails SET status = ?, resume_url = ? WHERE id = ?",
+            (STATUS_PENDING, resume_url, email_id),
+        )
+        return cursor.rowcount > 0
+
+
+def finish(
+    email_id: int,
+    *,
+    final_action: str,
+    final_reply: str,
+    resolved_by: str,
+) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE emails
+               SET final_action = ?, final_reply = ?, resolved_by = ?,
+                   status = ?, resolved_at = ?
+             WHERE id = ?
+            """,
+            (final_action, final_reply, resolved_by, STATUS_DONE, now(), email_id),
+        )
+
+
 def get(email_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()

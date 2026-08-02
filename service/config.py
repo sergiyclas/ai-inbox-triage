@@ -55,6 +55,15 @@ class Settings:
     imap_password: str
     imap_ssl: bool
     imap_folder: str
+    imap_drafts_folder: str
+    imap_archive_folder: str
+    archive_enabled: bool
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    smtp_starttls: bool
+    mail_signature: str
     mailbox_address: str
 
     @property
@@ -64,6 +73,10 @@ class Settings:
     @property
     def mailbox_enabled(self) -> bool:
         return bool(self.imap_host and self.imap_user)
+
+    @property
+    def smtp_enabled(self) -> bool:
+        return bool(self.smtp_host)
 
 
 def _flag(name: str, *, default: bool) -> bool:
@@ -95,5 +108,14 @@ def get_settings() -> Settings:
         imap_password=os.getenv("IMAP_PASSWORD", ""),
         imap_ssl=_flag("IMAP_SSL", default=True),
         imap_folder=os.getenv("IMAP_FOLDER", "INBOX"),
+        imap_drafts_folder=os.getenv("IMAP_DRAFTS_FOLDER", "Drafts"),
+        imap_archive_folder=os.getenv("IMAP_ARCHIVE_FOLDER", "Archive"),
+        archive_enabled=_flag("ARCHIVE_ENABLED", default=False),
+        smtp_host=os.getenv("SMTP_HOST", ""),
+        smtp_port=int(os.getenv("SMTP_PORT", "587")),
+        smtp_user=os.getenv("SMTP_USER", os.getenv("IMAP_USER", "")),
+        smtp_password=os.getenv("SMTP_PASSWORD", os.getenv("IMAP_PASSWORD", "")),
+        smtp_starttls=_flag("SMTP_STARTTLS", default=True),
+        mail_signature=os.getenv("MAIL_SIGNATURE", ""),
         mailbox_address=os.getenv("MAILBOX_ADDRESS", os.getenv("IMAP_USER", "")),
     )
