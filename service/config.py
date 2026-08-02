@@ -22,6 +22,23 @@ ResolvedBy = Literal["ai", "human"]
 CATEGORIES = get_args(Category)
 PRIORITIES = get_args(Priority)
 
+EmailCategory = Literal[
+    "client",
+    "recruiter",
+    "invoice",
+    "notification",
+    "newsletter",
+    "personal",
+    "spam",
+    "other",
+]
+Urgency = Literal["now", "today", "this_week", "none"]
+ProposedAction = Literal["archive", "label_only", "reply", "escalate"]
+
+EMAIL_CATEGORIES = get_args(EmailCategory)
+URGENCIES = get_args(Urgency)
+PROPOSED_ACTIONS = get_args(ProposedAction)
+
 
 @dataclass(frozen=True)
 class Settings:

@@ -121,6 +121,42 @@ def insert(email: InboundEmail, uid: int | None = None) -> int | None:
         return int(cursor.lastrowid) if cursor.rowcount else None
 
 
+def save_analysis(
+    email_id: int,
+    *,
+    summary: str,
+    category: str,
+    needs_reply: bool,
+    urgency: str,
+    proposed_action: str,
+    draft_reply: str,
+    confidence: float,
+    reasoning: str,
+) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE emails
+               SET summary = ?, category = ?, needs_reply = ?, urgency = ?,
+                   proposed_action = ?, draft_reply = ?, confidence = ?,
+                   reasoning = ?, status = ?
+             WHERE id = ?
+            """,
+            (
+                summary,
+                category,
+                int(needs_reply),
+                urgency,
+                proposed_action,
+                draft_reply,
+                confidence,
+                reasoning,
+                STATUS_ANALYZED,
+                email_id,
+            ),
+        )
+
+
 def get(email_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()

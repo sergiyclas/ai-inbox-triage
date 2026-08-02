@@ -7,7 +7,8 @@ import logging
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from service.config import get_settings
+from service.config import EmailCategory, ProposedAction, Urgency, get_settings
+from service.llm.analyzer import AnalysisError, analyze
 from service.mail import imap
 from service.mail.message import InboundEmail
 from service.storage import emails
@@ -92,6 +93,46 @@ def poll_mailbox() -> PollResponse:
         skipped=skipped,
         emails=stored,
     )
+
+
+class AnalysisResponse(BaseModel):
+    email_id: int
+    summary: str
+    category: EmailCategory
+    needs_reply: bool
+    urgency: Urgency
+    proposed_action: ProposedAction
+    draft_reply: str
+    confidence: float
+    reasoning: str
+
+
+@router.post("/emails/{email_id}/analyze", response_model=AnalysisResponse)
+def analyze_email(email_id: int) -> AnalysisResponse:
+    """Summarise the message and, when a reply is due, draft it."""
+    email = emails.get(email_id)
+    if email is None:
+        raise HTTPException(status_code=404, detail="unknown email")
+
+    history = emails.thread_history(email["thread_key"], email_id)
+    try:
+        analysis = analyze(email, history)
+    except AnalysisError as exc:
+        logger.error("Analysis failed for email %s: %s", email_id, exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    emails.save_analysis(
+        email_id,
+        summary=analysis.summary,
+        category=analysis.category,
+        needs_reply=analysis.needs_reply,
+        urgency=analysis.urgency,
+        proposed_action=analysis.proposed_action,
+        draft_reply=analysis.draft_reply,
+        confidence=analysis.confidence,
+        reasoning=analysis.reasoning,
+    )
+    return AnalysisResponse(email_id=email_id, **vars(analysis))
 
 
 @router.get("/api/emails")
