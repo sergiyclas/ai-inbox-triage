@@ -9,6 +9,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY service ./service
+COPY policy.json ./policy.json
 COPY static ./static
 
 RUN useradd --create-home --uid 1000 triage \

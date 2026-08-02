@@ -181,11 +181,14 @@ def test_analysis_is_stored_and_returned(client, monkeypatch, seed_email):
 
     assert payload["category"] == "client"
     assert payload["draft_reply"].startswith("Hi Oksana")
+    # A client reply is always reviewed by a person, so the email is parked.
+    assert payload["decision"] == "approve"
 
     stored = client.get(f"/api/emails/{email_id}").json()
-    assert stored["status"] == "analyzed"
+    assert stored["status"] == "pending"
     assert stored["needs_reply"] == 1
     assert stored["summary"] == VALID["summary"]
+    assert stored["decision_reason"]
 
 
 def test_a_model_failure_is_reported_as_502(client, monkeypatch, seed_email):

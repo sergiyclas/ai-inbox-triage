@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_PATH: /app/data/tickets.db
+      DATABASE_PATH: /app/data/triage.db
     ports:
       - "${TRIAGE_API_PORT:-8501}:8501"
     volumes:

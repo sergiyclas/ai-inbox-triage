@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -11,10 +12,15 @@ from service.config import EmailCategory, ProposedAction, Urgency, get_settings
 from service.llm.analyzer import AnalysisError, analyze
 from service.mail import imap
 from service.mail.message import InboundEmail
+from service.policy import decide
 from service.storage import emails
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def one_hour_ago() -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
 
 
 class PolledEmail(BaseModel):
@@ -105,6 +111,8 @@ class AnalysisResponse(BaseModel):
     draft_reply: str
     confidence: float
     reasoning: str
+    decision: str
+    decision_reason: str
 
 
 @router.post("/emails/{email_id}/analyze", response_model=AnalysisResponse)
@@ -132,7 +140,25 @@ def analyze_email(email_id: int) -> AnalysisResponse:
         confidence=analysis.confidence,
         reasoning=analysis.reasoning,
     )
-    return AnalysisResponse(email_id=email_id, **vars(analysis))
+
+    decision = decide(
+        {**email, **vars(analysis)},
+        auto_sends_last_hour=emails.auto_sends_since(one_hour_ago()),
+    )
+    emails.save_decision(email_id, decision.decision, decision.reason)
+    logger.info(
+        "Email %s: %s -> %s (%s)",
+        email_id,
+        analysis.proposed_action,
+        decision.decision,
+        decision.reason,
+    )
+    return AnalysisResponse(
+        email_id=email_id,
+        decision=decision.decision,
+        decision_reason=decision.reason,
+        **vars(analysis),
+    )
 
 
 @router.get("/api/emails")

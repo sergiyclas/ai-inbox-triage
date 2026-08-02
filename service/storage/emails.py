@@ -157,6 +157,28 @@ def save_analysis(
         )
 
 
+def save_decision(email_id: int, decision: str, reason: str) -> None:
+    status = STATUS_PENDING if decision == "approve" else STATUS_ANALYZED
+    with connect() as conn:
+        conn.execute(
+            "UPDATE emails SET decision = ?, decision_reason = ?, status = ? WHERE id = ?",
+            (decision, reason, status, email_id),
+        )
+
+
+def auto_sends_since(cutoff: str) -> int:
+    """How many replies the service has sent on its own since the cutoff."""
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) FROM emails
+             WHERE final_action = 'sent' AND resolved_by = 'ai' AND resolved_at >= ?
+            """,
+            (cutoff,),
+        ).fetchone()
+        return int(row[0])
+
+
 def get(email_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
