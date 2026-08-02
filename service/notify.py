@@ -41,7 +41,9 @@ def first_sentence(text: str, limit: int = 160) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
 
-def _call(method: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+def _call(
+    method: str, payload: dict[str, Any], *, timeout: float = TIMEOUT_SECONDS
+) -> dict[str, Any] | None:
     settings = get_settings()
     if not settings.telegram_enabled:
         logger.info("Telegram not configured, skipping %s", method)
@@ -50,13 +52,20 @@ def _call(method: str, payload: dict[str, Any]) -> dict[str, Any] | None:
         response = httpx.post(
             f"{TELEGRAM_API}/bot{settings.telegram_bot_token}/{method}",
             json=payload,
-            timeout=TIMEOUT_SECONDS,
+            timeout=timeout,
         )
         response.raise_for_status()
-        return response.json()
+        body = response.json()
     except httpx.HTTPError as exc:
         logger.warning("Telegram %s failed: %s", method, exc)
         return None
+
+    # Telegram answers 200 with ok=false for logical failures, so the status
+    # code alone is not enough to call this a success.
+    if not body.get("ok"):
+        logger.warning("Telegram %s refused: %s", method, body.get("description"))
+        return None
+    return body
 
 
 def send(message: str, keyboard: Keyboard | None = None) -> bool:
@@ -94,21 +103,40 @@ def replace_keyboard(message_id: int, keyboard: Keyboard) -> None:
     )
 
 
+def edit_message(message_id: int, text: str, keyboard: Keyboard | None = None) -> bool:
+    """Rewrite a message in place, so an outcome replaces the thing it decided."""
+    payload: dict[str, Any] = {
+        "chat_id": get_settings().telegram_chat_id,
+        "message_id": message_id,
+        "text": text,
+        "parse_mode": "MarkdownV2",
+        "disable_web_page_preview": True,
+        "reply_markup": {"inline_keyboard": keyboard or []},
+    }
+    return _call("editMessageText", payload) is not None
+
+
 def set_commands(commands: list[dict[str, str]]) -> None:
     """Publish the command list so clients can offer it. Best effort."""
     _call("setMyCommands", {"commands": commands})
 
 
-def get_updates(offset: int, limit: int = 50) -> list[dict[str, Any]]:
-    """Read taps since the given update id."""
+def get_updates(offset: int, limit: int = 50, wait: int = 0) -> list[dict[str, Any]]:
+    """Read taps since the given update id.
+
+    With `wait` above zero this is a long poll: Telegram holds the connection
+    until something happens, so a tap comes back in milliseconds instead of
+    waiting for the next tick of a schedule.
+    """
     body = _call(
         "getUpdates",
         {
             "offset": offset,
             "limit": limit,
-            "timeout": 0,
+            "timeout": wait,
             "allowed_updates": ["callback_query", "channel_post", "message"],
         },
+        timeout=TIMEOUT_SECONDS + wait,
     )
     if not body or not body.get("ok"):
         return []

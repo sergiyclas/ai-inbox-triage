@@ -30,6 +30,9 @@ OFFSET_KEY = "telegram_update_offset"
 MAX_BUTTON_ROWS = 5
 DRAFT_LIMIT = 2500
 SUMMARY_LIMIT = 110
+#: Long-poll window. Telegram answers the moment a tap arrives; the schedule
+#: only has to re-open the connection afterwards.
+POLL_WAIT_SECONDS = 20
 
 LABELS = {"send": "✅ Send as is", "draft": "📄 Save to Drafts", "skip": "✕ Nothing to send"}
 DONE = {
@@ -175,11 +178,22 @@ def parse(callback_data: str) -> tuple[str, int] | None:
         return None
 
 
+def outcome_line(email: dict[str, Any], verdict: str) -> str:
+    """What the decided message turns into: one line, no buttons."""
+    subject = _shorten(email.get("subject") or "", 60)
+    return (
+        f"{ICONS[verdict]} *{notify.escape(DONE[verdict].format(who=_who(email)))}*\n"
+        f"_{notify.escape(subject)}_"
+    )
+
+
 def handle(callback: dict[str, Any]) -> tuple[str, str | None]:
     """Apply one tap.
 
-    Returns the toast for the tapping device and, when there is something to
-    say, a line to post in the chat as well.
+    Returns the toast for the tapping device and, when the chat still needs to
+    be told something, a line to post. The normal path posts nothing: the
+    message that was decided is rewritten into its own outcome, so the chat does
+    not grow a receipt for every button.
     """
     parsed = parse(callback.get("data") or "")
     if parsed is None:
@@ -193,6 +207,13 @@ def handle(callback: dict[str, Any]) -> tuple[str, str | None]:
         if email is None:
             return "Gone", f"⚠️ Message {email_id} is gone"
         if email["status"] != emails.STATUS_PENDING:
+            message = callback.get("message") or {}
+            keyboard = (message.get("reply_markup") or {}).get("inline_keyboard") or []
+            if message.get("message_id") and keyboard:
+                notify.replace_keyboard(
+                    message["message_id"], strip_row(keyboard, email_id)
+                )
+                return "Already handled", None
             return "Already handled", f"✔️ {who} was already handled, nothing waiting"
         notify.send(render_draft(email), decision_keyboard(email))
         return "Draft below", None
@@ -203,13 +224,29 @@ def handle(callback: dict[str, Any]) -> tuple[str, str | None]:
         logger.info("Tap on email %s rejected: %s", email_id, exc)
         return str(exc), f"⚠️ {who}: {exc}"
 
-    message = callback.get("message") or {}
-    keyboard = (message.get("reply_markup") or {}).get("inline_keyboard")
-    if keyboard and message.get("message_id"):
-        notify.replace_keyboard(message["message_id"], strip_row(keyboard, email_id))
-
     done = DONE[verdict].format(who=who)
+    message = callback.get("message") or {}
+    message_id = message.get("message_id")
+    keyboard = (message.get("reply_markup") or {}).get("inline_keyboard") or []
+
+    if message_id and _is_draft_message(keyboard, email_id):
+        # The tap came from the draft itself: replace it with what happened.
+        if notify.edit_message(message_id, outcome_line(email or {}, verdict)):
+            return done, None
+    elif message_id and keyboard:
+        # The tap came from a list: just drop that entry from the buttons.
+        notify.replace_keyboard(message_id, strip_row(keyboard, email_id))
+        return done, None
+
     return done, f"{ICONS[verdict]} {done}"
+
+
+def _is_draft_message(keyboard: notify.Keyboard, email_id: int) -> bool:
+    """A draft message carries only that message's own decisions."""
+    data = [
+        str(button.get("callback_data", "")) for row in keyboard for button in row
+    ]
+    return bool(data) and all(item.endswith(f":{email_id}") for item in data)
 
 
 def status_text() -> str:
@@ -329,7 +366,7 @@ def poll() -> dict[str, Any]:
         return {"handled": 0, "reason": "telegram not configured"}
 
     offset = int(state.get(OFFSET_KEY, "0") or 0)
-    updates = notify.get_updates(offset)
+    updates = notify.get_updates(offset, wait=POLL_WAIT_SECONDS)
     handled = []
 
     for update in updates:
