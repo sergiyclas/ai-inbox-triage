@@ -1,4 +1,4 @@
-"""HTML pages: the approval queue and the statistics dashboard."""
+"""HTML pages: the review queue and the mailbox overview."""
 
 from __future__ import annotations
 
@@ -12,14 +12,14 @@ router = APIRouter(include_in_schema=False)
 
 @router.get("/")
 def index() -> RedirectResponse:
-    return RedirectResponse(url="/approvals")
+    return RedirectResponse(url="/review")
 
 
-@router.get("/approvals")
-def approvals_page() -> FileResponse:
-    return FileResponse(STATIC_DIR / "approvals.html")
+@router.get("/review")
+def review_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "review.html")
 
 
-@router.get("/stats")
-def stats_page() -> FileResponse:
-    return FileResponse(STATIC_DIR / "stats.html")
+@router.get("/inbox")
+def inbox_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "inbox.html")
