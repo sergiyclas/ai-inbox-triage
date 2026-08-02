@@ -5,18 +5,17 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from service import digest, policy
+from service import digest, policy, telegram_buttons
 from service.config import get_settings
 from service.storage import emails
+from service.verdict import VerdictError
+from service.verdict import apply as apply_verdict
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-
-RESUME_TIMEOUT_SECONDS = 10.0
 
 
 class ApprovalRequest(BaseModel):
@@ -26,6 +25,11 @@ class ApprovalRequest(BaseModel):
 class ReviewDecision(BaseModel):
     verdict: Literal["send", "draft", "skip"]
     reply: str | None = None
+
+
+class DigestRequest(BaseModel):
+    review_url: str | None = None
+    skip_when_empty: bool = True
 
 
 @router.post("/emails/{email_id}/approvals")
@@ -44,40 +48,10 @@ def waiting_for_review() -> dict:
 @router.post("/api/approvals/{email_id}")
 def record_decision(email_id: int, request: ReviewDecision) -> dict:
     """Take the reviewer's verdict and let the paused workflow continue."""
-    email = emails.get(email_id)
-    if email is None:
-        raise HTTPException(status_code=404, detail="unknown email")
-    if email["status"] != emails.STATUS_PENDING:
-        raise HTTPException(status_code=409, detail="this email is not awaiting review")
-
-    action = {"send": "reply", "draft": "reply", "skip": "label_only"}[request.verdict]
-    reply = "" if request.verdict == "skip" else (request.reply or email["draft_reply"] or "")
-    payload = {
-        "email_id": email_id,
-        "action": action,
-        "reply": reply,
-        # Only a deliberate "send" carries the reviewer's authority to put mail
-        # on the wire; "draft" asks for it to be parked in the Drafts folder.
-        "resolved_by": "human" if request.verdict == "send" else "ai",
-    }
-
     try:
-        response = httpx.post(
-            email["resume_url"], json=payload, timeout=RESUME_TIMEOUT_SECONDS
-        )
-        response.raise_for_status()
-    except httpx.HTTPError as exc:
-        logger.error("Could not resume the run for email %s: %s", email_id, exc)
-        raise HTTPException(
-            status_code=502, detail=f"could not resume the workflow: {exc}"
-        ) from exc
-
-    return {**payload, "verdict": request.verdict, "status": "resumed"}
-
-
-class DigestRequest(BaseModel):
-    review_url: str | None = None
-    skip_when_empty: bool = True
+        return apply_verdict(email_id, request.verdict, request.reply)
+    except VerdictError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @router.post("/digest")
@@ -90,12 +64,22 @@ def send_digest(request: DigestRequest) -> dict:
 @router.get("/api/digest/preview")
 def preview_digest() -> dict:
     collected = digest.collect()
+    review_url = get_settings().public_url + "/review"
     return {
         "arrived": collected["arrived"],
         "waiting": len(collected["waiting"]),
         "handled": collected["handled"],
-        "message": digest.render(collected, get_settings().public_url + "/review"),
+        "message": digest.render(collected, review_url),
+        "buttons": telegram_buttons.build_keyboard(
+            collected["waiting"], review_url, get_settings().public_url + "/inbox"
+        ),
     }
+
+
+@router.post("/telegram/poll")
+def poll_telegram() -> dict:
+    """Apply the buttons tapped in Telegram since the last call."""
+    return telegram_buttons.poll()
 
 
 @router.get("/api/overview")

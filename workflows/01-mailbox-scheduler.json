@@ -142,6 +142,60 @@
         -280,
         660
       ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000007",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -260,
+        840
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://triage-api:8501/telegram/poll",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000008",
+      "name": "Apply Telegram taps",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -20,
+        840
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Buttons under the digest\nTelegram cannot push a tap to a service with no public HTTPS endpoint, so the service pulls. Every tap since the last call is applied, and each one resumes the same paused run the web queue would have resumed.",
+        "height": 160,
+        "width": 520,
+        "color": 5
+      },
+      "id": "a1b2c3d4-0000-4000-8000-00000000000c",
+      "name": "Taps note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -280,
+        980
+      ]
     }
   ],
   "connections": {
@@ -183,6 +237,17 @@
         [
           {
             "node": "Send the digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Apply Telegram taps",
             "type": "main",
             "index": 0
           }

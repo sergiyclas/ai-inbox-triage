@@ -39,6 +39,9 @@ def test_send_posts_to_the_configured_channel(monkeypatch):
         def raise_for_status(self):
             return None
 
+        def json(self):
+            return {"ok": True, "result": {"message_id": 1}}
+
     def fake_post(url, json=None, timeout=None):
         sent["url"] = url
         sent["json"] = json
