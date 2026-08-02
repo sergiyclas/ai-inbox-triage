@@ -60,6 +60,7 @@ class Settings:
     smtp_starttls: bool
     mail_signature: str
     mailbox_address: str
+    public_url: str
 
     @property
     def telegram_enabled(self) -> bool:
@@ -113,4 +114,5 @@ def get_settings() -> Settings:
         smtp_starttls=_flag("SMTP_STARTTLS", default=True),
         mail_signature=os.getenv("MAIL_SIGNATURE", ""),
         mailbox_address=os.getenv("MAILBOX_ADDRESS", os.getenv("IMAP_USER", "")),
+        public_url=os.getenv("PUBLIC_URL", "http://localhost:8501").rstrip("/"),
     )
