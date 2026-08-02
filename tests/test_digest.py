@@ -13,7 +13,10 @@ REVIEW_URL = "http://localhost:8501/review"
 @pytest.fixture
 def sent_messages(monkeypatch):
     messages = []
-    monkeypatch.setattr("service.digest.notify.send", lambda text: bool(messages.append(text)) or True)
+    monkeypatch.setattr(
+        "service.digest.notify.send",
+        lambda text, keyboard=None: bool(messages.append(text)) or True,
+    )
     return messages
 
 

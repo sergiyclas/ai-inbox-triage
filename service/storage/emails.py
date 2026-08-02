@@ -179,6 +179,12 @@ def auto_sends_since(cutoff: str) -> int:
         return int(row[0])
 
 
+def update_draft(email_id: int, draft: str) -> None:
+    """Replace the drafted reply, e.g. after a reviewer rewrote it from Telegram."""
+    with connect() as conn:
+        conn.execute("UPDATE emails SET draft_reply = ? WHERE id = ?", (draft, email_id))
+
+
 def mark_awaiting(email_id: int, resume_url: str) -> bool:
     with connect() as conn:
         cursor = conn.execute(

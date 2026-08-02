@@ -23,7 +23,7 @@ def resume_calls(monkeypatch):
         calls.append({"url": url, "json": json})
         return Accepted()
 
-    monkeypatch.setattr("service.api.review.httpx.post", fake_post)
+    monkeypatch.setattr("service.verdict.httpx.post", fake_post)
     return calls
 
 
@@ -108,7 +108,7 @@ def test_a_failed_resume_leaves_the_email_in_the_queue(client, waiting, monkeypa
     def refuse(url, json=None, timeout=None):
         raise httpx.ConnectError("connection refused")
 
-    monkeypatch.setattr("service.api.review.httpx.post", refuse)
+    monkeypatch.setattr("service.verdict.httpx.post", refuse)
 
     response = client.post(f"/api/approvals/{email_id}", json={"verdict": "send"})
 

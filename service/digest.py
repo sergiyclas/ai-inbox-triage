@@ -10,7 +10,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from service import notify
+from service import notify, telegram_buttons
+from service.config import get_settings
 from service.storage import emails
 
 logger = logging.getLogger(__name__)
@@ -49,7 +50,16 @@ def _line(email: dict[str, Any]) -> str:
     summary = email.get("summary") or email.get("subject") or ""
     if len(summary) > SUMMARY_LIMIT:
         summary = summary[: SUMMARY_LIMIT - 1].rstrip() + "…"
-    return f"• *{notify.escape(who)}* — {notify.escape(summary)}"
+    return f"*{notify.escape(who)}* – {notify.escape(summary)}"
+
+
+def render_line_numbers(waiting: list[dict[str, Any]]) -> list[str]:
+    """Number the ones that have buttons, so a tap maps to a line."""
+    lines = []
+    for position, email in enumerate(waiting[:MAX_LISTED], start=1):
+        prefix = f"{position}\." if position <= telegram_buttons.MAX_BUTTON_ROWS else "•"
+        lines.append(f"{prefix} {_line(email)}")
+    return lines
 
 
 def render(collected: dict[str, Any], review_url: str) -> str:
@@ -66,8 +76,7 @@ def render(collected: dict[str, Any], review_url: str) -> str:
     if waiting:
         lines.append("")
         lines.append(f"*{len(waiting)} waiting for you:*")
-        for email in waiting[:MAX_LISTED]:
-            lines.append(_line(email))
+        lines.extend(render_line_numbers(waiting))
         if len(waiting) > MAX_LISTED:
             lines.append(notify.escape(f"…and {len(waiting) - MAX_LISTED} more"))
         lines.append("")
@@ -87,10 +96,19 @@ def send(review_url: str, *, skip_when_empty: bool = True) -> dict[str, Any]:
         return {"sent": False, "reason": "nothing to report", **_counts(collected)}
 
     message = render(collected, review_url)
-    sent = notify.send(message)
+    keyboard = telegram_buttons.build_keyboard(
+        collected["waiting"], review_url, review_url.replace("/review", "/inbox")
+    )
+    sent = notify.send(message, keyboard)
     if collected["email_ids"]:
         emails.mark_digested(collected["email_ids"])
-    return {"sent": sent, "reason": "" if sent else "telegram not configured", **_counts(collected)}
+    if sent:
+        reason = ""
+    elif not get_settings().telegram_enabled:
+        reason = "telegram not configured"
+    else:
+        reason = "telegram rejected the message, see the log"
+    return {"sent": sent, "reason": reason, **_counts(collected)}
 
 
 def _counts(collected: dict[str, Any]) -> dict[str, Any]:

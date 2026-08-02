@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from service.api import execute, mailbox, pages, review
 from service.config import STATIC_DIR
-from service.storage import emails
+from service.storage import emails, state
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 # httpx logs the full request URL, and the Telegram bot token is part of that URL.
@@ -21,6 +21,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     emails.init_db()
+    state.init_db()
     yield
 
 
