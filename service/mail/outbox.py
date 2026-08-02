@@ -49,17 +49,30 @@ def build_reply(email: dict[str, Any], body: str) -> EmailMessage:
 def save_draft(email: dict[str, Any], body: str) -> None:
     """Append the reply to the Drafts folder so the owner can send it by hand."""
     settings = get_settings()
-    message = build_reply(email, body)
+    folder = settings.imap_drafts_folder
+    raw = build_reply(email, body).as_bytes()
+
     with connect() as client:
-        status, detail = client.append(
-            settings.imap_drafts_folder,
-            "\\Draft",
-            imaplib.Time2Internaldate(time.time()),
-            message.as_bytes(),
-        )
+        status, detail = _append(client, folder, raw)
+        if status != "OK":
+            # A server that has no Drafts folder answers [TRYCREATE], which is
+            # IMAP for "make it and try again". Gmail names it differently, so
+            # this also covers a mistyped IMAP_DRAFTS_FOLDER.
+            logger.info("Creating the %r folder and retrying the draft", folder)
+            client.create(folder)
+            client.subscribe(folder)
+            status, detail = _append(client, folder, raw)
+
     if status != "OK":
         raise MailboxError(f"could not save the draft: {detail}")
     logger.info("Draft saved for email %s", email.get("id"))
+
+
+def _append(client, folder: str, raw: bytes):
+    try:
+        return client.append(folder, "\\Draft", imaplib.Time2Internaldate(time.time()), raw)
+    except imaplib.IMAP4.error as exc:
+        return "NO", str(exc)
 
 
 def send(email: dict[str, Any], body: str) -> None:
