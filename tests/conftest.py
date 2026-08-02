@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import itertools
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -36,3 +38,30 @@ def client():
 
     with TestClient(create_app()) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def seed_email():
+    """Put one plain message in the mailbox log and return its id."""
+    from service.mail.message import InboundEmail
+
+    counter = itertools.count(1)
+
+    def factory(**overrides):
+        index = next(counter)
+        defaults = {
+            "message_id": f"<seed{index}@client.example>",
+            "thread_key": f"<seed{index}@client.example>",
+            "sender": "oksana@client.example",
+            "sender_name": "Oksana Palenko",
+            "recipients": "me@example.com",
+            "subject": "March invoice",
+            "body": "Could you send the invoice for March?",
+            "received_at": "2026-03-03T07:15:00+00:00",
+            "prefilter": None,
+        }
+        email_id = emails.insert(InboundEmail(**{**defaults, **overrides}))
+        assert email_id is not None
+        return email_id
+
+    return factory
