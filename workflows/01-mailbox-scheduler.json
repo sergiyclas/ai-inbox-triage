@@ -148,14 +148,14 @@
         "rule": {
           "interval": [
             {
-              "field": "minutes",
-              "minutesInterval": 1
+              "field": "seconds",
+              "secondsInterval": 30
             }
           ]
         }
       },
       "id": "a1b2c3d4-0000-4000-8000-000000000007",
-      "name": "Every minute",
+      "name": "Every 30 seconds",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -183,7 +183,7 @@
     },
     {
       "parameters": {
-        "content": "## Buttons under the digest\nTelegram cannot push a tap to a service with no public HTTPS endpoint, so the service pulls. Every tap since the last call is applied, and each one resumes the same paused run the web queue would have resumed.",
+        "content": "## Buttons under the digest\nTelegram cannot push a tap to a service with no public HTTPS endpoint, so the service pulls - but it long-polls, so Telegram answers the moment a tap happens. This schedule only has to re-open the connection after each window closes.",
         "height": 160,
         "width": 520,
         "color": 5
@@ -243,7 +243,7 @@
         ]
       ]
     },
-    "Every minute": {
+    "Every 30 seconds": {
       "main": [
         [
           {
