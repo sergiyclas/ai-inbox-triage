@@ -77,3 +77,22 @@ def test_the_bot_token_is_not_written_to_logs():
     create_app()
 
     assert logging.getLogger("httpx").level >= logging.WARNING
+
+
+def test_a_logical_refusal_is_not_treated_as_success(monkeypatch):
+    """Telegram answers 200 with ok=false, so the status code is not enough."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+    get_settings.cache_clear()
+
+    class Refused:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"ok": False, "description": "Bad Request: BUTTON_URL_INVALID"}
+
+    monkeypatch.setattr(notify.httpx, "post", lambda url, json=None, timeout=None: Refused())
+
+    assert notify.send("hello") is False
+    assert notify.edit_message(1, "hello") is False

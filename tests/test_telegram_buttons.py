@@ -108,7 +108,7 @@ def test_callback_data_is_parsed_strictly(data, expected):
 @pytest.fixture
 def tapped(monkeypatch):
     """Record what the service said back to Telegram."""
-    calls = {"toasts": [], "keyboards": []}
+    calls = {"toasts": [], "keyboards": [], "edits": []}
     monkeypatch.setattr(
         telegram_buttons.notify, "acknowledge", lambda cid, text: calls["toasts"].append(text)
     )
@@ -116,6 +116,11 @@ def tapped(monkeypatch):
         telegram_buttons.notify,
         "replace_keyboard",
         lambda mid, keyboard: calls["keyboards"].append(keyboard),
+    )
+    monkeypatch.setattr(
+        telegram_buttons.notify,
+        "edit_message",
+        lambda mid, text, keyboard=None: bool(calls["edits"].append(text)) or True,
     )
     return calls
 
@@ -145,9 +150,10 @@ def test_a_tap_applies_the_verdict_and_reports_back(client, seed_email, monkeypa
 
     assert resumed[0]["resolved_by"] == "human"
     assert "Sent to Oksana Palenko" in toast
-    # A toast is invisible in a channel, so the same thing is said out loud.
-    assert "Sent to Oksana Palenko" in announcement
-    assert tapped["keyboards"][0] == []
+    # The draft message becomes its own outcome, so nothing new is posted.
+    assert announcement is None
+    assert "Sent to Oksana Palenko" in tapped["edits"][0]
+    assert tapped["keyboards"] == []
 
 
 def test_a_tap_on_an_email_that_was_already_decided_says_so(client, seed_email, tapped):
@@ -188,7 +194,7 @@ def test_the_poll_cursor_moves_so_a_tap_is_never_applied_twice(
     )
     updates = [{"update_id": 41, "callback_query": callback(email_id)}]
     monkeypatch.setattr(
-        telegram_buttons.notify, "get_updates", lambda offset, limit=50: [
+        telegram_buttons.notify, "get_updates", lambda offset, limit=50, wait=0: [
             update for update in updates if update["update_id"] >= offset
         ]
     )
@@ -416,3 +422,60 @@ def _pending_with_draft(seed_email):
     )
     emails.mark_awaiting(email_id, "http://n8n:5678/webhook-waiting/1")
     return email_id
+
+
+def test_a_decided_draft_is_rewritten_into_its_outcome(client, seed_email, monkeypatch, tapped):
+    """No receipt message: the draft itself becomes the record of what happened."""
+    monkeypatch.setattr(
+        "service.verdict.httpx.post", lambda url, json=None, timeout=None: _ok()
+    )
+    email_id = _pending_with_draft(seed_email)
+    keyboard = telegram_buttons.decision_keyboard({"id": email_id, "draft_reply": "x"})
+
+    toast, announcement = telegram_buttons.handle(
+        callback(email_id, verdict="draft", keyboard=keyboard)
+    )
+
+    assert announcement is None
+    assert "Drafts folder" in toast
+    assert "March invoice" in tapped["edits"][0]
+
+
+def test_a_tap_from_a_list_only_loses_its_button(client, seed_email, monkeypatch, tapped):
+    """A list covers several messages, so it is trimmed rather than rewritten."""
+    monkeypatch.setattr(
+        "service.verdict.httpx.post", lambda url, json=None, timeout=None: _ok()
+    )
+    email_id = _pending_with_draft(seed_email)
+    listing = [
+        [{"text": "1", "callback_data": f"v:skip:{email_id}"}],
+        [{"text": "2", "callback_data": "v:skip:999"}],
+    ]
+
+    toast, announcement = telegram_buttons.handle(
+        callback(email_id, verdict="skip", keyboard=listing)
+    )
+
+    assert announcement is None
+    assert tapped["edits"] == []
+    assert tapped["keyboards"][0] == [listing[1]]
+
+
+def test_the_poll_waits_for_telegram_instead_of_returning_empty(client, monkeypatch):
+    """Long polling is what makes a tap feel instant."""
+    from service.config import get_settings
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100")
+    get_settings.cache_clear()
+    seen = {}
+
+    def fake_updates(offset, limit=50, wait=0):
+        seen["wait"] = wait
+        return []
+
+    monkeypatch.setattr(telegram_buttons.notify, "get_updates", fake_updates)
+
+    telegram_buttons.poll()
+
+    assert seen["wait"] == telegram_buttons.POLL_WAIT_SECONDS
