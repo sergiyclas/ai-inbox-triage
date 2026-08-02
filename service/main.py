@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from service import telegram_buttons
 from service.api import execute, mailbox, pages, review
 from service.config import STATIC_DIR
 from service.storage import emails, state
@@ -22,6 +23,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     emails.init_db()
     state.init_db()
+    telegram_buttons.register_commands()
     yield
 
 
