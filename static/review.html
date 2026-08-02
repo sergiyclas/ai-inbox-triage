@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Statistics – AI Inbox Triage</title>
+    <title>Review queue – AI Inbox Triage</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/static/app.css">
 </head>
@@ -14,22 +14,25 @@
         <div class="bar">
             <div class="brand">AI Inbox <span>Triage</span></div>
             <nav>
-                <a href="/approvals">Approvals</a>
-                <a href="/stats" class="active">Statistics</a>
+                <a href="/review" class="active">Review</a>
+                <a href="/inbox">Mailbox</a>
                 <a href="/docs">API</a>
             </nav>
         </div>
     </header>
 
     <main>
-        <h1>Statistics</h1>
-        <p class="lede">Everything the workflow has triaged, and how much of it needed a person.</p>
+        <h1>Waiting for you<span id="count"></span></h1>
+        <p class="lede">
+            Everything the policy would not act on alone. The run that produced each draft is
+            paused until you decide.
+        </p>
         <div id="content">
             <p class="empty">Loading…</p>
         </div>
     </main>
 
-    <script src="/static/stats.js"></script>
+    <script src="/static/review.js"></script>
 </body>
 
 </html>

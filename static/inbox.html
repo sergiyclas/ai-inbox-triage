@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Pending approvals – AI Inbox Triage</title>
+    <title>Mailbox – AI Inbox Triage</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/static/app.css">
 </head>
@@ -14,25 +14,22 @@
         <div class="bar">
             <div class="brand">AI Inbox <span>Triage</span></div>
             <nav>
-                <a href="/approvals" class="active">Approvals</a>
-                <a href="/stats">Statistics</a>
+                <a href="/review">Review</a>
+                <a href="/inbox" class="active">Mailbox</a>
                 <a href="/docs">API</a>
             </nav>
         </div>
     </header>
 
     <main>
-        <h1>Pending approvals<span id="count"></span></h1>
-        <p class="lede">
-            Tickets the classifier was not confident about. The n8n execution is paused until
-            you confirm or reassign the category.
-        </p>
+        <h1>Mailbox</h1>
+        <p class="lede">What arrived, what was handled without you, and what the policy holds back.</p>
         <div id="content">
             <p class="empty">Loading…</p>
         </div>
     </main>
 
-    <script src="/static/approvals.js"></script>
+    <script src="/static/inbox.js"></script>
 </body>
 
 </html>

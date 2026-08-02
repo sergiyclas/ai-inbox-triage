@@ -1,4 +1,4 @@
-"""Telegram notifications for resolved tickets.
+"""Telegram notifications.
 
 Telegram is optional. Without a bot token and chat id the message is logged and
 the ticket is recorded as not notified, so the workflow still completes.
@@ -32,24 +32,6 @@ def first_sentence(text: str, limit: int = 160) -> str:
             flat = head + separator.strip()
             break
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
-
-
-def build_message(
-    *,
-    ticket_id: int,
-    subject: str,
-    body: str,
-    category: str,
-    priority: str,
-    resolved_by: str,
-) -> str:
-    actor = "AI" if resolved_by == "ai" else "human"
-    return (
-        f"*Ticket \\#{ticket_id}* – {escape(subject)}\n"
-        f"*Category:* {escape(category)}    *Priority:* {escape(priority)}\n"
-        f"_{escape(first_sentence(body))}_\n"
-        f"resolved by: *{escape(actor)}*"
-    )
 
 
 def send(message: str) -> bool:

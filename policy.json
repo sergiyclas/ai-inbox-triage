@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "Who decides what. Edit this file, not the code.",
+    "mode: auto (act without asking), auto_if_confident (act when the model's",
+    "confidence is at or above confidence_threshold, otherwise ask),",
+    "always_human (ask no matter how confident the model is).",
+    "Rules are matched top to bottom on category; the last rule is the default."
+  ],
+  "auto_send_enabled": false,
+  "confidence_threshold": 0.8,
+  "max_auto_sends_per_hour": 10,
+  "rules": [
+    { "category": "spam", "mode": "auto" },
+    { "category": "newsletter", "mode": "auto" },
+    { "category": "notification", "mode": "auto" },
+    { "category": "recruiter", "mode": "auto_if_confident" },
+    { "category": "other", "mode": "auto_if_confident" },
+    { "category": "client", "mode": "always_human" },
+    { "category": "personal", "mode": "always_human" },
+    { "category": "invoice", "mode": "always_human" },
+    { "category": "*", "mode": "always_human" }
+  ],
+  "never_auto_send": {
+    "_comment": "Matched case-insensitively against the subject and body of the incoming message. Anything that looks like money or a commitment goes to a person.",
+    "body_patterns": [
+      "\\biban\\b",
+      "\\bswift\\b",
+      "\\bbic\\b",
+      "wire transfer",
+      "bank (details|account)",
+      "\\binvoice\\b",
+      "\\brefund\\b",
+      "\\bcontract\\b",
+      "\\bnda\\b",
+      "sign(ed|ing)? (the )?(agreement|contract)",
+      "\\bpassword\\b",
+      "\\b(one[- ]?time|verification) code\\b",
+      "confirm (the )?(payment|transfer|transaction)"
+    ]
+  }
+}
