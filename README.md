@@ -2,12 +2,12 @@
 
 # 📥 AI Inbox Triage
 
-### Support tickets triaged by Claude, routed by n8n, and escalated to a person when the model is not sure
+### Reads your mailbox, writes the replies, and only interrupts you when it should
 
-An n8n workflow classifies every incoming ticket through a FastAPI service backed by the
-Anthropic API. Confident classifications are routed automatically; anything below the
-confidence threshold pauses the execution and waits for a human on an approval page.
-Both branches end in the same place – a Telegram notification and a row in the ticket log.
+An n8n schedule polls the mailbox. A FastAPI service summarises every message and drafts the
+reply it needs. A policy decides what may happen without you – filed, archived, answered – and
+what has to wait, judged by how consequential the action is rather than by how sure the model
+feels. Once or twice a day one digest tells you what happened and what is still yours.
 
 [![CI](https://github.com/sergiyclas/ai-inbox-triage/actions/workflows/ci.yml/badge.svg)](https://github.com/sergiyclas/ai-inbox-triage/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -22,10 +22,15 @@ Both branches end in the same place – a Telegram notification and a row in the
 
 **Orchestration**<br>
 ![n8n](https://img.shields.io/badge/n8n-2.33-EA4B71?logo=n8n&logoColor=white)
-![Webhooks](https://img.shields.io/badge/Webhook%20%2B%20Wait%20resume-EA4B71)
+![Schedule](https://img.shields.io/badge/Schedule%20%2B%20Wait%20resume-EA4B71)
 
-**Classification**<br>
-![Anthropic](https://img.shields.io/badge/Anthropic-Claude%20Haiku%204.5-D4A27F?logo=anthropic&logoColor=white)
+**Mail**<br>
+![IMAP](https://img.shields.io/badge/IMAP-read%20only%20polling-4B5563)
+![SMTP](https://img.shields.io/badge/SMTP-replies-4B5563)
+![Greenmail](https://img.shields.io/badge/Greenmail-demo%20mailbox-2E7D32)
+
+**Reasoning**<br>
+![Claude](https://img.shields.io/badge/Claude%20Haiku%204.5-D4A27F?logo=anthropic&logoColor=white)
 ![Tool use](https://img.shields.io/badge/Forced%20tool%20use-strict%20schema-D4A27F)
 
 **Service**<br>
@@ -40,7 +45,7 @@ Both branches end in the same place – a Telegram notification and a row in the
 **Infrastructure**<br>
 ![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
-![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-109%20tests-0A9EDC?logo=pytest&logoColor=white)
 ![Ruff](https://img.shields.io/badge/Ruff-D7FF64?logo=ruff&logoColor=black)
 
 </div>
@@ -53,8 +58,8 @@ Both branches end in the same place – a Telegram notification and a row in the
 
 ![Demo](docs/demo.gif)
 
-*The workflow with both branches on one canvas, an execution parked on the Wait node, a
-reviewer reassigning a category to resume it, and the resulting statistics.*
+*A morning of mail: the schedule reads the mailbox, most of it never reaches a person, and the
+few messages that matter arrive as drafts waiting for one click.*
 
 **[▶ Watch the full video](docs/demo.mp4)**
 
@@ -65,37 +70,33 @@ reviewer reassigning a category to resume it, and the resulting statistics.*
 
 <br>
 
-**n8n canvas** – one classification step, one IF node, and the two branches it feeds
+**Mailbox scheduler** – when to look, and when to report. Two chains, no credentials.
 
-![n8n canvas](docs/01-n8n-canvas.png)
+![Scheduler workflow](docs/01-n8n-scheduler.png)
 
-**Executions** – finished runs next to the ones still waiting on the `Wait for approval` node
+**Triage of one message** – summarise, draft, then the branch that decides who acts
 
-![Paused execution](docs/02-n8n-execution-waiting.png)
+![Triage workflow](docs/02-n8n-triage.png)
 
-**Approval queue** – every ticket the model was unsure about, with its own reasoning shown
+**Runs** – finished ones next to the conversations paused on `Wait for the verdict`
 
-![Approval queue](docs/03-approval-queue.png)
+![Executions](docs/03-n8n-executions.png)
 
-**Approval form** – confirm the suggested category and priority, or pick different ones
+**Review queue** – the summary, the reason it was held back, and the draft you can edit
 
-![Approval form](docs/04-approval-decision.png)
+![Review queue](docs/04-review-queue.png)
 
-**After approving** – the ticket leaves the queue and the paused execution finishes
+**Editing a reply** – send it, park it in Drafts, or decide nothing needs to go out
 
-![Queue after approving](docs/05-approval-resumed.png)
+![Editing a draft](docs/05-review-editing.png)
 
-**Statistics** – volume, category split, automatic versus human, average confidence
+**Mailbox** – what arrived, what happened to it, and the policy that decided
 
-![Statistics](docs/06-stats.png)
+![Mailbox overview](docs/06-inbox-overview.png)
 
-**Ticket log** – the most recent tickets and who decided each one
+**The digest** – one message instead of one per email
 
-![Recent tickets](docs/07-stats-recent.png)
-
-**Telegram channel** – one notification per resolved ticket, from both branches
-
-![Telegram channel](docs/08-telegram-channel.png)
+![Telegram digest](docs/07-telegram-digest.png)
 
 </details>
 
@@ -106,8 +107,8 @@ reviewer reassigning a category to resume it, and the resulting statistics.*
 ### Requirements
 
 - Docker and Docker Compose
-- An Anthropic API key
-- Optional: a Telegram bot token and channel id for notifications
+- An API key for the model
+- Optional: a Telegram bot token, and your own mailbox when you are ready for real mail
 
 ### Run
 
@@ -118,72 +119,85 @@ cp .env.example .env          # set ANTHROPIC_API_KEY
 docker compose up --build
 ```
 
-Two containers come up: the triage API on **http://localhost:8501** and n8n on
-**http://localhost:8578**.
+Three containers come up: the triage service on **http://localhost:8501**, n8n on
+**http://localhost:8578**, and a throwaway **Greenmail** mail server so you have a working
+mailbox without touching your own.
 
-### Import the workflow (once)
+### Import the workflows (once)
 
 1. Open http://localhost:8578 and create the local owner account n8n asks for.
-2. Start a new workflow, open the **⋯** menu in the header and choose **Import from file…**,
-   then pick `workflows/inbox-triage.json`.
-3. Click **Publish** and confirm in the dialog. The webhook goes live immediately.
+2. Start a new workflow, open the **⋯** menu and choose **Import from file…**, then pick
+   `workflows/01-mailbox-scheduler.json`. Click **Publish**.
+3. Repeat for `workflows/02-triage-one-email.json`.
 
-The workflow needs no n8n credentials: every step is an HTTP call to the triage service,
-which owns the Anthropic and Telegram secrets from your `.env`.
+Neither workflow needs an n8n credential. The service owns the mailbox, the model key and the
+Telegram token, so there is no credential dialog anywhere in the setup.
 
-### Send some tickets
+### Fill the demo mailbox
 
 ```bash
 pip install httpx python-dotenv
-python demo/send_tickets.py
+python demo/seed_mailbox.py
 ```
 
-26 sample tickets are posted to the webhook. Roughly two thirds are unambiguous and get
-routed automatically; the rest land on **http://localhost:8501/approvals** waiting for you.
-The numbers show up on **http://localhost:8501/stats**.
+22 synthetic messages: newsletters, machine notices, a recruiter, a friend, two clients and an
+overdue invoice. The scheduler picks them up within five minutes, or you can run the
+**Mailbox scheduler** workflow by hand.
 
-> The webhook is `http://localhost:8578/webhook/ticket` from your machine. Inside the compose
-> network n8n calls itself as `http://n8n:5678/`, which is why `WEBHOOK_URL` is set to the
-> in-network address – the triage service has to be able to reach the Wait node's resume URL.
+Then open **http://localhost:8501/review** for what needs you and
+**http://localhost:8501/inbox** for everything else.
+
+### Point it at real mail
+
+Set `IMAP_HOST`, `IMAP_USER` and `IMAP_PASSWORD` to your own provider. For Gmail that is
+`imap.gmail.com`, port 993, and an **App Password** – not your normal password. Nothing else
+changes. Leave `auto_send_enabled` off in `policy.json` for the first week: the service will
+read your mail and leave the replies in your Drafts folder for you to send.
 
 ---
 
 ## ✨ Features
 
-### 🔀 Confidence-based routing
+### 📬 One digest, not one ping per email
 
-- One `IF` node compares the model's confidence against `CONFIDENCE_THRESHOLD`
-- The threshold is read from the environment by the service and returned with every
-  classification, so it lives in one place and stays visible on the canvas
-- Raise it to send more work to people, lower it to automate more
+- The per-message loop is silent on purpose
+- Twice a day, one Telegram message: how much arrived, what was handled without you, who is
+  waiting, and a link straight to the queue
+- Messages already reported are not repeated; anything still waiting is
+- A quiet period sends nothing at all
 
-### 🧑‍⚖️ Human in the loop, not human in the way
+### ⚖️ The gate is on consequence, not on doubt
 
-- Unsure tickets park on an approval page together with the paused execution's resume URL
-- The reviewer sees the ticket, the suggested category and the model's own reasoning
-- Approving posts back to the resume URL and the n8n execution continues where it stopped
-- A failed resume is reported instead of silently swallowed; the ticket stays in the queue
+- A misfiled newsletter costs nothing, so newsletters are filed without asking
+- A reply that mentions an IBAN reaches you at confidence 1.00
+- `policy.json` says which categories are automatic, which are conditional and which always
+  reach a person – config, not code
+- Every decision records **why**, and the queue shows you that reason
 
-### 🤖 Structured output, never parsed text
+### ✍️ Drafts, not labels
 
-- Claude answers through a forced tool call with `strict: true` and `additionalProperties: false`
-- Category and priority are enums, so an unexpected value is an error rather than a surprise
-- Confidence is clamped to a probability and the whole response is validated before storage
-- A failing model call returns `502` with the reason, not an empty classification
+- The model writes the reply you could send, in the language of the incoming message
+- The queue shows it in an editable box: send it, park it in Drafts, or dismiss it
+- Approving resumes the n8n run that has been paused since the message arrived
+- Your edits are what actually gets sent, and they are kept in the log
 
-### 📣 Notifications and an audit trail
+### 🛡 Guardrails that no confidence score can override
 
-- Every resolved ticket is posted to a Telegram channel with the category, priority, the
-  first sentence of the ticket and whether the AI or a person decided
-- Telegram is optional: without a token the message is logged and the ticket is flagged
-  as not notified, so the workflow still completes
-- Every ticket, both classifications and the final decision are kept in SQLite
+- **Kill switch** – with `auto_send_enabled` off the service never sends on its own initiative
+- **Sensitive patterns** – money, contracts, credentials and one-time codes force a review
+- **Rate limit** – a capped number of automatic replies per hour, so a loop cannot empty
+  itself into someone's inbox
+- **Never answer a machine** – `noreply@`, `Auto-Submitted` and mailing lists are refused a
+  reply before the model is even asked, which is also what stops auto-responder ping-pong
+- A missing, unparseable or broken policy file degrades to *always ask*, never to *just do it*
 
-### 📊 Statistics that answer the real question
+### 🪶 Cheap by construction
 
-- How many tickets arrived, how many never needed a person, how many did
-- Category and priority distribution, average confidence
-- The most recent tickets with who decided each one
+- Half a normal mailbox is decided from headers alone – `List-Unsubscribe`, `Precedence: bulk`,
+  `Auto-Submitted` – and never costs a token
+- The drafting call only happens for messages that should get a reply
+- Polling never touches message flags: the service keeps a UID watermark, so pointing this at
+  a personal inbox leaves everything unread
 
 ---
 
@@ -191,44 +205,48 @@ The numbers show up on **http://localhost:8501/stats**.
 
 ```mermaid
 flowchart LR
-    IN([Ticket source<br/>webhook / demo generator]) -->|POST| N8N[n8n workflow]
-    N8N -->|1 - classify| API[FastAPI triage service]
-    API -->|forced tool use| CL[Anthropic API<br/>Claude]
+    SCHED([n8n schedule<br/>every 5 min]) -->|poll| API[FastAPI triage service]
+    API <-->|IMAP, read only| BOX[(Mailbox)]
+    API -->|one run per message| WF[n8n triage workflow]
+    WF -->|analyse| API
+    API -->|forced tool use| CL[Claude]
     CL --> API
-    API -->|category + priority + confidence + threshold| N8N
-    N8N -->|confidence >= threshold| ROUTE[Resolve and notify]
-    N8N -->|confidence < threshold| HITL[Approval page<br/>execution paused]
-    HITL -->|approved / reassigned| ROUTE
-    ROUTE --> TG[Telegram channel]
-    ROUTE --> LOG[(SQLite ticket log)]
+    WF -->|policy cleared it| ACT[Carry it out]
+    WF -->|held back| Q[Review queue<br/>run paused]
+    Q -->|your verdict| ACT
+    ACT --> DRAFT[Draft in the mailbox]
+    ACT --> SENT[Reply sent]
+    ACT --> LOG[(SQLite log)]
+    DIG([n8n schedule<br/>08:00 and 18:00]) --> API
+    API --> TG[Telegram digest]
 ```
 
 **Flow**
 
-1. A ticket arrives on the n8n webhook.
-2. n8n calls `POST /classify`. The service asks Claude through a forced tool call and stores
-   the result, then answers with the classification, the configured threshold and a
-   `needs_review` flag.
-3. The `IF` node compares confidence with the threshold.
-   - **At or above:** a `Set` node stamps `resolved_by = ai` and the flow goes straight on.
-   - **Below:** `POST /approvals` parks the ticket with `$execution.resumeUrl`, and the `Wait`
-     node pauses the execution until that URL is called.
-4. A reviewer opens `/approvals`, confirms or changes the category, and the service posts the
-   decision to the resume URL. n8n continues with `resolved_by = human`.
-5. Both branches end in `POST /resolve`, which sends the Telegram notification and closes the
-   ticket in the log.
+1. The schedule calls `POST /emails/poll`. The service reads everything above its UID
+   watermark, throws out what the headers already answer, and hands the rest back.
+2. n8n splits the batch so each message becomes **its own run** – a conversation waiting for you
+   blocks only itself.
+3. `POST /emails/{id}/analyze` summarises the message, and where a reply is due, writes it. It
+   also returns the policy's verdict, so the branch on the canvas is one comparison.
+4. Cleared → `POST /emails/{id}/execute` right away. Held back → the message is parked with the
+   run's resume URL and the `Wait` node pauses.
+5. You open the queue, edit if you want, and choose. That resumes the paused run, which calls
+   `execute` with your text.
+6. Twice a day the second schedule calls `POST /digest`.
 
 **Project layout**
 
 ```
-workflows/inbox-triage.json   the n8n workflow, imported through the UI
-service/api/                  JSON endpoints and the two HTML pages
-service/llm/                  Anthropic client, prompt and tool-use schema
-service/storage/              SQLite ticket log
-service/notify.py             Telegram Bot API client
-static/                       approval queue and statistics pages
-demo/send_tickets.py          26 sample tickets, obvious and ambiguous ones mixed
-tests/                        classifier parsing, routing, both branches, notifications
+workflows/                    two n8n workflows, imported through the UI
+service/mail/                 IMAP polling, RFC 822 parsing, drafts and SMTP
+service/llm/analyzer.py       triage tool call plus the drafting call
+service/policy.py             who may act without asking
+service/digest.py             the one scheduled notification
+service/api/                  endpoints and the two pages
+policy.json                   the rules, as config
+demo/seed_mailbox.py          22 synthetic messages
+tests/                        109 tests, no API key and no mail server needed
 ```
 
 ---
@@ -237,34 +255,37 @@ tests/                        classifier parsing, routing, both branches, notifi
 
 | Method | Endpoint | Called by | Description |
 |:---|:---|:---|:---|
-| `POST` | `/classify` | n8n | Classify a ticket and store it |
-| `POST` | `/approvals` | n8n | Park a ticket for review with the execution's resume URL |
-| `POST` | `/resolve` | n8n | Write the final decision, notify Telegram, close the ticket |
-| `GET` | `/health` | probes | Service status and configuration, no tokens spent |
-| `GET` | `/approvals` | browser | Approval queue page |
-| `GET` | `/stats` | browser | Statistics page |
-| `GET` | `/api/approvals` | browser | Tickets awaiting review, as JSON |
-| `POST` | `/api/approvals/{id}` | browser | Submit a decision and resume the workflow |
-| `GET` | `/api/stats` | browser | Summary and recent tickets, as JSON |
-| `GET` | `/docs` | browser | OpenAPI documentation |
+| `POST` | `/emails/poll` | n8n | Read new mail, store it, return what needs the model |
+| `POST` | `/emails/{id}/analyze` | n8n | Summarise, draft a reply, apply the policy |
+| `POST` | `/emails/{id}/approvals` | n8n | Park the message with the run's resume URL |
+| `POST` | `/emails/{id}/execute` | n8n | File, archive, draft or send |
+| `POST` | `/digest` | n8n | Send the scheduled summary |
+| `GET` | `/review` | browser | The review queue |
+| `GET` | `/inbox` | browser | What arrived and what happened to it |
+| `GET` | `/api/approvals` | browser | Messages awaiting a verdict |
+| `POST` | `/api/approvals/{id}` | browser | Your verdict; resumes the paused run |
+| `GET` | `/api/overview` | browser | Counts, outcomes and the active policy |
+| `GET` | `/api/digest/preview` | browser | Render the digest without sending it |
+| `GET` | `/health` | probes | Configuration and posture, no tokens spent |
 
 **Example**
 
 ```bash
-curl -X POST http://localhost:8501/classify \
-  -H 'Content-Type: application/json' \
-  -d '{"subject": "I was charged twice", "body": "Two identical charges of 29 USD."}'
+curl -X POST http://localhost:8501/emails/12/analyze
 ```
 
 ```json
 {
-  "ticket_id": 1,
-  "category": "refund",
-  "priority": "high",
+  "email_id": 12,
+  "summary": "A recruiter is asking whether you are open to a remote Senior AI Engineer role.",
+  "category": "recruiter",
+  "needs_reply": true,
+  "urgency": "this_week",
+  "proposed_action": "reply",
+  "draft_reply": "Hi Tanya,\n\nThanks for reaching out. I am interested in hearing more...",
   "confidence": 0.95,
-  "reasoning": "Customer was double-charged and is asking for the duplicate to be returned.",
-  "threshold": 0.8,
-  "needs_review": false
+  "decision": "approve",
+  "decision_reason": "auto-send is switched off"
 }
 ```
 
@@ -272,17 +293,31 @@ curl -X POST http://localhost:8501/classify \
 
 ## ⚙️ Configuration
 
+Secrets and endpoints live in `.env`; the rules live in `policy.json`.
+
 | Variable | Description | Default |
 |:---|:---|:---|
-| `ANTHROPIC_API_KEY` | Anthropic API key | – |
-| `ANTHROPIC_MODEL` | Model used for classification | `claude-haiku-4-5-20251001` |
-| `CONFIDENCE_THRESHOLD` | Below this, a ticket goes to a human | `0.8` |
-| `TELEGRAM_BOT_TOKEN` | Bot token from @BotFather; empty disables notifications | – |
-| `TELEGRAM_CHAT_ID` | Channel or chat the bot posts to | – |
-| `DATABASE_PATH` | SQLite ticket log | `data/tickets.db` |
-| `TRIAGE_API_PORT` | Host port for the triage API | `8501` |
-| `N8N_PORT` | Host port for the n8n editor | `8578` |
-| `N8N_WEBHOOK_URL` | Where `demo/send_tickets.py` posts | `http://localhost:8578/webhook/ticket` |
+| `ANTHROPIC_API_KEY` | Key for the model | – |
+| `ANTHROPIC_MODEL` | Model used for triage and drafting | `claude-haiku-4-5-20251001` |
+| `IMAP_HOST` / `IMAP_PORT` | Mailbox to read | `greenmail` / `3143` |
+| `IMAP_USER` / `IMAP_PASSWORD` | Mailbox credentials | `me@example.com` / `demo` |
+| `IMAP_SSL` | TLS on connect (`true` for real providers) | `false` |
+| `IMAP_DRAFTS_FOLDER` | Where drafts are appended | `Drafts` |
+| `ARCHIVE_ENABLED` | Allow moving mail out of the inbox | `false` |
+| `SMTP_HOST` / `SMTP_PORT` | Where replies are sent; empty means drafts only | `greenmail` / `3025` |
+| `MAIL_SIGNATURE` | Appended to every reply | – |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Digest destination; empty disables it | – |
+| `PUBLIC_URL` | What the digest links back to | `http://localhost:8501` |
+| `POLICY_PATH` | The rules file | `policy.json` |
+| `DATABASE_PATH` | SQLite log | `data/triage.db` |
+
+| `policy.json` | Description | Default |
+|:---|:---|:---|
+| `auto_send_enabled` | Whether the service may send on its own initiative | `false` |
+| `confidence_threshold` | Cut-off for the `auto_if_confident` categories | `0.8` |
+| `max_auto_sends_per_hour` | Cap on automatic replies | `10` |
+| `rules` | Per-category mode: `auto`, `auto_if_confident`, `always_human` | see the file |
+| `never_auto_send.body_patterns` | Patterns that force a review whatever the model thinks | money, contracts, codes |
 
 ---
 
@@ -295,21 +330,25 @@ pytest
 ruff check .
 ```
 
-The suite runs without an API key and without n8n. The Anthropic client, the Telegram Bot API
-and the resume call are all stubbed, so the tests cover the parts that are easy to get wrong:
-parsing the forced tool call, rejecting values outside the schema, the threshold comparison at
-its boundary, both routing branches, a failed resume leaving the ticket in the queue, and the
-MarkdownV2 escaping in notifications.
+109 tests, no API key and no mail server required. They cover the parts that are easy to get
+wrong: header pre-filters and body extraction from real message shapes, the forced tool call
+and everything the analyser refuses to accept from the model, every branch of the policy
+including its failure modes, the threading headers on a reply, the kill switch, and a resume
+that fails leaving the message in the queue rather than losing it.
 
 ---
 
-## 🧩 Extending
+## 🔒 What this does with your mail
 
-The ticket source is deliberately abstracted behind a webhook. To triage real mail, put an
-IMAP or mailbox trigger in front of the `Ticket received` node and map the message into
-`{ "subject": ..., "body": ... }` – nothing downstream changes. The same applies to the
-destination: `Resolve and notify` is one HTTP call, so a helpdesk, a queue or a database can
-be added next to Telegram.
+Worth being explicit, since the input is your inbox.
+
+- **Message text is sent to the model API** for summarising and drafting. If your mailbox
+  carries anything under an NDA, do not point this at it.
+- **Reading never modifies the mailbox.** No flags, no moves, no deletions – the poller uses a
+  UID watermark instead of the `\Seen` flag.
+- **Nothing is sent on the service's own initiative** until you turn `auto_send_enabled` on.
+- **Nothing real is in this repository.** Every message in the demo, the screenshots and the
+  recording comes from the synthetic mailbox in `demo/seed_mailbox.py`.
 
 ---
 
