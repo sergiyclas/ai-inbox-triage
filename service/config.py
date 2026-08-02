@@ -31,10 +31,28 @@ class Settings:
     telegram_bot_token: str
     telegram_chat_id: str
     database_path: Path
+    imap_host: str
+    imap_port: int
+    imap_user: str
+    imap_password: str
+    imap_ssl: bool
+    imap_folder: str
+    mailbox_address: str
 
     @property
     def telegram_enabled(self) -> bool:
         return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    @property
+    def mailbox_enabled(self) -> bool:
+        return bool(self.imap_host and self.imap_user)
+
+
+def _flag(name: str, *, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 @lru_cache
@@ -49,4 +67,11 @@ def get_settings() -> Settings:
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", ""),
         database_path=database_path,
+        imap_host=os.getenv("IMAP_HOST", ""),
+        imap_port=int(os.getenv("IMAP_PORT", "993")),
+        imap_user=os.getenv("IMAP_USER", ""),
+        imap_password=os.getenv("IMAP_PASSWORD", ""),
+        imap_ssl=_flag("IMAP_SSL", default=True),
+        imap_folder=os.getenv("IMAP_FOLDER", "INBOX"),
+        mailbox_address=os.getenv("MAILBOX_ADDRESS", os.getenv("IMAP_USER", "")),
     )
